@@ -60,7 +60,7 @@ static func pack_snapshot(tick: int, time_left: float, fighters: Array[Fighter],
 		s.put_u8(ids.find(f.slots[1].id) if f.slots.size() > 1 else 255)
 		s.put_u8(slot.mag)
 		s.put_u8(mini(slot.reserve, 255))
-		s.put_u8(f.pots)
+		s.put_u8(f.pots | f.dash << 2)  # at most 3 and 30
 		s.put_u32(acks.get(f.id, 0))
 	return s.data_array
 
@@ -89,7 +89,9 @@ static func read_snapshot(b: PackedByteArray) -> Dictionary:
 		var second := s.get_u8()
 		var mag := s.get_u8()
 		var reserve := s.get_u8()
-		st.pots = s.get_u8()
+		var both := s.get_u8()
+		st.pots = both & 3
+		st.dash = both >> 2
 		st.ack = s.get_u32()
 		var slots: Array[Dictionary] = []
 		for w in [first, second]:

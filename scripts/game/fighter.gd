@@ -20,8 +20,14 @@ const MAX_RISE := 460.0 * PACE
 const MAX_FALL := 820.0 * PACE
 const MAX_POTS := 3
 const HEIGHT := 66.0
+const RADIUS := 19.0
 const LOW := 22.0  # how much shorter a crouch makes us
 const CROUCH_DAMAGE := 0.5
+## Swinging on the move: a push the way we are going, then this much faster for some ticks.
+const DASH_PUSH := 200.0 * PACE
+const DASH_SPEED := 1.6
+const DASH_TICKS := 15
+const DASH_WAIT := 30
 
 var id := 0
 var display_name := ""
@@ -47,6 +53,7 @@ var rules := Rules.normal()
 
 var health := MAX_HEALTH
 var fuel := 1.0
+var dash := 0  # ticks until the next one; part of the movement, so guests can predict it
 var thrusting := false
 var alive := true
 var shield := 0.0
@@ -76,7 +83,7 @@ func _ready() -> void:
 	collision_mask = 1
 	add_to_group("fighters")
 	var cap := CapsuleShape2D.new()
-	cap.radius = 19.0
+	cap.radius = RADIUS
 	cap.height = HEIGHT
 	_shape.shape = cap
 	add_child(_shape)
@@ -93,6 +100,7 @@ func respawn(at: Vector2) -> void:
 	reload_left = 0.0
 	cooldown = 0.0
 	bash_cooldown = 0.0
+	dash = 0
 	shield = 1.8
 	alive = true
 	crouching = false
@@ -148,7 +156,12 @@ func step_move(delta: float) -> void:
 	crouching = grounded and intent.move.y > 0.5 and intent.move.y >= absf(intent.move.x)
 	var fall: float = GRAVITY * rules.gravity / 100.0
 	var wet := CryptMap.WATER.has_point(position + Vector2(0, 20))
-	var target := intent.move.x * (RUN_SPEED if grounded else AIR_SPEED) * (0.55 if wet else 1.0) * (0.4 if crouching else 1.0)
+	dash = maxi(0, dash - 1)
+	if intent.bash and dash == 0 and not crouching and intent.move.length() > 0.3:
+		dash = DASH_WAIT
+		velocity += intent.move.limit_length() * DASH_PUSH
+	var rush := DASH_SPEED if dash > DASH_WAIT - DASH_TICKS else 1.0
+	var target := intent.move.x * rush * (RUN_SPEED if grounded else AIR_SPEED) * (0.55 if wet else 1.0) * (0.4 if crouching else 1.0)
 	velocity.x = move_toward(velocity.x, target, (3200.0 if grounded else 1500.0) * PACE * delta)
 	thrusting = intent.move.y < -0.3 and fuel > 0.0
 	if thrusting:
@@ -162,7 +175,7 @@ func step_move(delta: float) -> void:
 		elif fall == 0.0:
 			velocity.y = move_toward(velocity.y, 0.0, 900.0 * PACE * PACE * delta)  # hover instead of drifting off
 	velocity.y += fall * delta
-	velocity.y = clampf(velocity.y, -MAX_RISE, MAX_FALL * (0.35 if wet else 1.0))
+	velocity.y = clampf(velocity.y, -MAX_RISE * rush, MAX_FALL * (0.35 if wet else 1.0))
 	move_and_slide()
 	grounded = is_on_floor()
 
@@ -179,7 +192,6 @@ func _use_weapons(delta: float) -> void:
 	if intent.bash and bash_cooldown <= 0.0:  # even while reloading
 		bash_cooldown = Weapons.SNUFFER.rate
 		cooldown = maxf(cooldown, 0.25)  # no shooting in mid-swing
-		_shove(intent.aim * Weapons.SNUFFER.lunge)
 		shield = 0.0
 		bashed.emit(self)
 	if intent.swap and not _swap_held and slots.size() > 1:
@@ -255,18 +267,24 @@ func collect(kind: String) -> bool:
 	return true
 
 
+## The space between our body and theirs, 0 when touching.
+func gap_to(f: Fighter) -> float:
+	var way := (f.global_position + f._shape.position - global_position - _shape.position).abs()
+	way.y = maxf(0.0, way.y - (f._shape.shape.height + _shape.shape.height) * 0.5 + RADIUS * 2.0)
+	return maxf(0.0, way.length() - RADIUS * 2.0)
+
+
 ## The nearest living fighter a swing would hit: close, in front, and not behind a wall.
 func in_reach() -> Fighter:
 	var best: Fighter = null
 	var best_d: float = Weapons.SNUFFER.reach
 	for f: Fighter in get_tree().get_nodes_in_group("fighters"):
-		var gap := f.global_position - global_position
-		if f == self or not f.alive or gap.length() >= best_d:
+		if f == self or not f.alive or gap_to(f) >= best_d:
 			continue
-		if gap.length() > 24.0 and absf(gap.angle_to(intent.aim)) > Weapons.SNUFFER.width:  # any side when bodies overlap
+		if gap_to(f) > Weapons.SNUFFER.touch and absf((f.global_position - global_position).angle_to(intent.aim)) > Weapons.SNUFFER.width:  # any side when touching
 			continue
 		if get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(global_position, f.global_position, 1)).is_empty():
-			best_d = gap.length()
+			best_d = gap_to(f)
 			best = f
 	return best
 

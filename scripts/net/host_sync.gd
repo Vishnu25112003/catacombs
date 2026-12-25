@@ -112,6 +112,7 @@ func _replay(g: Dictionary, delta: float) -> int:
 	f.velocity = g.sure[1] + f.shoved
 	f.fuel = g.sure[2]
 	f.grounded = g.sure[3]
+	f.dash = g.sure[4]
 	var pressed := 0
 	while g.owed > 0 and not g.queue.is_empty():
 		pressed |= _next(g)
@@ -130,4 +131,4 @@ func _replay(g: Dictionary, delta: float) -> int:
 
 func _state(f: Fighter) -> Array:
 	f.shoved = Vector2.ZERO
-	return [f.position, f.velocity, f.fuel, f.grounded]
+	return [f.position, f.velocity, f.fuel, f.grounded, f.dash]

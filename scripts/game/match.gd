@@ -300,7 +300,7 @@ func _on_bash(f: Fighter) -> void:
 		Net.bash.rpc(f.id)
 	var hit := f.in_reach()
 	if hit:
-		hit.take_damage(Weapons.SNUFFER.damage, f, "snuffer", (f.intent.aim + Vector2.UP * 0.4) * Weapons.SNUFFER.push)
+		hit.take_damage(Weapons.melee_damage(f.gap_to(hit)), f, "snuffer", (f.intent.aim + Vector2.UP * 0.4) * Weapons.SNUFFER.push)
 
 
 func show_bash(slot: int) -> void:
@@ -397,9 +397,11 @@ func show_death(victim_slot: int, killer_slot: int, weapon: String) -> void:
 	Sfx.play_at("death", at)
 	var tool: String = Weapons.get_def(weapon).name
 	if killer == victim:
-		hud.note("%s, by own %s" % [victim.display_name, tool], victim.tint)
+		hud.note("%s died by %s own %s" % [victim.display_name, "your" if victim == me else "their", tool], victim.tint)
 	else:
 		hud.kill(killer, victim, weapon)
+	if victim == me:
+		hud.fell(killer, weapon)
 
 
 func _on_taken(kind: String, by: Fighter) -> void:
@@ -501,28 +503,16 @@ func _show_table() -> void:
 	Sfx.play_ui("bell")
 	var list := ranking()
 	var box := _open_panel("You kept your flame" if list[0] == me else "%s wins" % list[0].display_name)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 34)
-	grid.add_theme_constant_override("v_separation", 0)
+	box.add_child(ScoreTable.header())
+	var table := ScoreTable.new(list, me)
 	if list.size() <= 8:
-		box.add_child(grid)
+		box.add_child(table)
 	else:
 		var scroll := ScrollContainer.new()
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		scroll.custom_minimum_size.y = 330
-		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		scroll.add_child(grid)
+		scroll.add_child(table)
 		box.add_child(scroll)
-	for f in list:
-		grid.add_child(_badge(f, f == list[0]))
-		for cell in [f.display_name + (" (left)" if f.gone else ""), "%d snuffed" % f.kills, "%d lost" % f.deaths]:
-			var l := Label.new()
-			l.text = cell
-			l.add_theme_font_size_override("font_size", 26)
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			l.add_theme_color_override("font_color", f.tint)
-			grid.add_child(l)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
@@ -538,16 +528,6 @@ func _show_table() -> void:
 		_button(row, "Change match", _leave)
 	Look.primary(again)
 	again.grab_focus()
-
-
-func _badge(f: Fighter, winner: bool) -> TextureRect:
-	var t := TextureRect.new()
-	t.texture = Look.ICONS["laurel" if winner else "person"]
-	t.modulate = f.tint
-	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	t.custom_minimum_size = Vector2(30, 30)
-	return t
 
 
 func _on_closed(_reason: String) -> void:

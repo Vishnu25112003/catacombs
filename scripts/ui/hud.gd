@@ -8,6 +8,7 @@ var leader := ""
 var respawn_in := 0.0
 var _feed: Array[Dictionary] = []
 var _t := 0.0
+var _end := {}  # who or what killed us last
 var shade: ShaderMaterial
 
 
@@ -27,8 +28,15 @@ func kill(killer: Fighter, victim: Fighter, weapon: String) -> void:
 	_feed[-1].merge({"from": killer.display_name, "to": victim.display_name, "to_tint": victim.tint, "weapon": weapon})
 
 
+## We died. Killed by ourselves if the killer is us.
+func fell(killer: Fighter, weapon: String) -> void:
+	_end = {"own": killer == player, "by": killer.display_name, "tint": killer.tint, "weapon": weapon}
+
+
 func _process(delta: float) -> void:
 	_t += delta
+	if player.alive and respawn_in <= 0.0:
+		_end = {}
 	if shade:
 		var hurt := 1.0 - clampf(player.since_hurt / 0.45, 0.0, 1.0) if player.alive else 0.5
 		if player.alive and player.health < 30.0:
@@ -50,10 +58,30 @@ func _draw() -> void:
 		_feed_row(_feed[i], size.x - inset.y - 24.0, 122.0 + i * 38.0)
 	if not player.alive:
 		var mid := size * Vector2(0.5, 0.42)
-		draw_style_box(Look.panel(), Rect2(mid - Vector2(270, 90), Vector2(540, 168)))
-		Look.icon(self, "skull", mid + Vector2(-205, -10), 84.0, player.tint)
-		Look.text(self, mid + Vector2(45, 4), "Snuffed out", 66, Look.WAX, 0.5, Look.TITLE)
-		Look.text(self, mid + Vector2(45, 40), "Relighting in %d" % ceili(respawn_in), 27, Look.LIME, 0.5)
+		_death(mid)
+
+
+## Who killed us and with what, or that we did it ourselves.
+func _death(mid: Vector2) -> void:
+	var own: bool = _end.get("own", false)
+	var title := "Snuffed out"
+	if own:
+		title = "You killed yourself"
+	elif not _end.is_empty():
+		title = "Killed by %s" % _end.by
+	var wide := maxf(560.0, 190.0 + Look.TITLE.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 54).x)
+	draw_style_box(Look.panel(), Rect2(mid - Vector2(wide * 0.5, 100), Vector2(wide, 196)))
+	var x := mid.x - wide * 0.5 + 130.0
+	Look.icon(self, "skull", Vector2(x - 62, mid.y - 6), 84.0, player.tint if own or _end.is_empty() else _end.tint)
+	Look.text(self, Vector2(x, mid.y - 26), title, 54, Look.WAX, 0.0, Look.TITLE)
+	if not _end.is_empty():
+		draw_set_transform(Vector2(x + 16, mid.y + 12))
+		FighterArt.draw_gun(self, _end.weapon)
+		draw_set_transform(Vector2.ZERO)
+		var tool: String = Weapons.get_def(_end.weapon).name
+		var how := "Your own %s" % tool if own else ("%s, up close" % tool if _end.weapon == "snuffer" else tool)
+		Look.text(self, Vector2(x + 86, mid.y + 20), how, 27, Look.WAX)
+	Look.text(self, Vector2(x, mid.y + 62), "Relighting in %d" % ceili(respawn_in), 25, Look.LIME)
 
 
 ## Your candle burns down as you are hurt; breath, rounds and pots beside it.

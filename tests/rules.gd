@@ -169,7 +169,10 @@ func _bash(me: Fighter) -> void:
 		await _ticks(2)
 		return 100.0 - other.health
 	me.slots[0].mag = 0
-	_check("a swing hurts someone close, even while reloading", await swing.call(spot + Vector2(60, 0)) == 35.0 and me.reload_left > 0.0)
+	var near: float = await swing.call(spot + Vector2(50, 0))
+	_check("a swing hurts someone close, even while reloading", near > 50.0 and near < 100.0 and me.reload_left > 0.0)
+	var far: float = await swing.call(spot + Vector2(80, 0))
+	_check("less from further away (%d, then %d)" % [near, far], far >= 20.0 and far < near - 20.0)
 	_check("and shoves them away", other.velocity.x > 100.0)
 	_check("not someone behind", await swing.call(spot - Vector2(60, 0)) == 0.0)
 	_check("nor out of reach", await swing.call(spot + Vector2(140, 0)) == 0.0)
@@ -182,21 +185,56 @@ func _bash(me: Fighter) -> void:
 	m.add_child(wall)
 	_check("nor through a wall", await swing.call(spot + Vector2(66, 0)) == 0.0)
 	wall.free()
-	other.respawn(spot + Vector2(50, 0))
-	other.shield = 0.0
 	me.kills = 0
-	me.intent.bash = true
-	for i in 100:
-		await _ticks(1)
-		if other.alive:
-			other.position = me.position + Vector2(50, 0)
-	me.intent.bash = false
-	_check("three swings snuff someone out, half a second apart", not other.alive and me.kills == 1)
+	m.hud._end = {}
+	_check("touching: the first to swing kills, on any side", await swing.call(spot - Vector2(38, 0)) == 100.0 and not other.alive and me.kills == 1)
+	other.respawn(spot + Vector2(36, 0))
+	other.shield = 0.0
+	other.crouching = true
+	other.take_damage(Weapons.melee_damage(me.gap_to(other)), me, "snuffer")
+	_check("crouching does not save you from that", not other.alive)
+	await _dash(me, spot)
+	_ends(me, other)
 	var i := Intent.new()
 	i.bash = true
 	var back := Intent.new()
 	Wire.read_intent(Wire.pack_intent(i), 0, back)
 	_check("a friend's swing reaches the host", back.bash and not back.reload)
+
+
+## How far we get in half a second, with and without a swing at the start.
+func _dash(me: Fighter, spot: Vector2) -> void:
+	var got := {}
+	for way in [Vector2.RIGHT, Vector2(1, -0.6), Vector2.ZERO]:
+		for bash in [false, true]:
+			me.respawn(spot)
+			me.intent.move = way
+			await _ticks(20)
+			var from := me.position
+			me.intent.bash = bash
+			await _ticks(1)
+			me.intent.bash = false
+			await _ticks(29)
+			got[[way, bash]] = me.position.distance_to(from)
+	me.intent.move = Vector2.ZERO
+	for way in [Vector2.RIGHT, Vector2(1, -0.6)]:
+		var more: float = got[[way, true]] - got[[way, false]]
+		_check("a swing carries you further when %s (+%d px)" % ["running" if way.y == 0.0 else "flying", more], more > 25.0 and more < 90.0)
+	_check("but not when standing", got[[Vector2.ZERO, true]] < 1.0)
+	me.dash = 23
+	_check("a guest hears how far into it they are", Wire.read_snapshot(Wire.pack_snapshot(1, 1.0, m.fighters, m.pickups, {})).fighters[0].dash == 23)
+
+
+## The panel and the messages say who did it.
+func _ends(me: Fighter, other: Fighter) -> void:
+	for by in [other, me]:
+		me.respawn(OPEN)
+		me.shield = 0.0
+		me.take_damage(500.0, by, "pot")
+		_check("told %s" % ("we did it ourselves" if by == me else "who killed us"), m.hud._end.own == (by == me) and m.hud._end.by == by.display_name and m.hud._end.weapon == "pot")
+	_check("so does everyone", m.hud._feed[-1].text == "You died by your own Firepot")
+	me.respawn(OPEN)
+	m._waiting.clear()
 
 
 func _open() -> Fighter:

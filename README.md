@@ -18,7 +18,7 @@ and fonts are listed with their licences in `CREDITS.md`.
 | Dive, in low gravity | S | Left stick, push down |
 | Aim, fire | Mouse, left button | Right stick, push past the inner ring to fire, or tap |
 | Firepot | G or right button | Pot button |
-| Swing the candle snuffer: close up, works while reloading | F | Bell button |
+| Swing the candle snuffer: kills when touching, weaker with distance, a short dash on the move | F | Bell button |
 | Swap, reload | Q, R | Arrow buttons |
 | Pause | Esc | Top-right button |
 

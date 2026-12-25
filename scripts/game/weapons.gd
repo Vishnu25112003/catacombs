@@ -23,10 +23,17 @@ const DEFS := {
 const POT := {"name": "Firepot", "sound": "throw", "damage": 85.0, "speed": 760.0, "ttl": 1.5,
 	"gravity": 1100.0, "splash": 170.0, "bounces": 6}
 
-## Everyone always carries this one. Reach is from the middle of the body; width is the half angle of the swing.
-const SNUFFER := {"name": "Candle Snuffer", "sound": "throw", "damage": 35.0, "rate": 0.5, "reach": 88.0,
-	"width": 1.0, "push": 340.0, "lunge": 220.0}
+## Everyone always carries this one. Reach is the gap between two bodies; width is the half angle of the swing.
+## Touching (a gap up to "touch") kills, crouched or not. Past that, from "damage" down to "graze" at full reach.
+const SNUFFER := {"name": "Candle Snuffer", "sound": "throw", "damage": 70.0, "graze": 20.0, "touch": 8.0, "reach": 50.0,
+	"rate": 0.5, "width": 1.0, "push": 340.0}
 
 
 static func get_def(id: String) -> Dictionary:
 	return {"pot": POT, "snuffer": SNUFFER}.get(id, DEFS.get(id, {}))
+
+
+static func melee_damage(gap: float) -> float:
+	if gap <= SNUFFER.touch:
+		return 1000.0
+	return roundf(remap(gap, SNUFFER.touch, SNUFFER.reach, SNUFFER.damage, SNUFFER.graze))

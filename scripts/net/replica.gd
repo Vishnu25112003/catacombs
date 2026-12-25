@@ -92,6 +92,7 @@ func _reconcile(delta: float) -> void:
 	me.velocity = st.vel
 	me.fuel = st.fuel
 	me.grounded = st.grounded
+	me.dash = st.dash
 	while not _pending.is_empty() and _pending[0][0] <= st.ack:
 		_pending.pop_front()
 	if not me.alive:

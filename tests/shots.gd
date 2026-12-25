@@ -77,6 +77,12 @@ func _ready() -> void:
 	await _snap(out + "/health.png", 0.2)
 	await _film(m, out + "/motion.png")
 	await _swing(m, out + "/swing.png")
+	for by in [1, 0]:  # killed by someone, then by our own firepot
+		m.me.respawn(Vector2(520, 1040))
+		m._waiting.clear()
+		m.me.shield = 0.0
+		m.me.take_damage(500.0, m.fighters[by], ["pot", "snuffer"][by])
+		await _snap(out + "/death%d.png" % by, 0.3)
 	m._pause()
 	await _snap(out + "/pause.png", 0.3)
 	m._edit_controls()
