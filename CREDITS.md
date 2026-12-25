@@ -15,11 +15,13 @@ Added 2026-12-22. The CC BY icons require the credit shown in the game's Setting
 
 ## Sounds and music
 
-Everything in `assets/sound/` is a recording released as CC0 (public domain) on OpenGameArt.org, downloaded 2026-12-23. `art/build_sound.py` cuts, cleans and levels them; `<name>` below stands for `<name>_*.wav` or `<name>.ogg`.
+Everything in `assets/sound/` is a recording released as CC0 (public domain) on OpenGameArt.org, downloaded 2026-12-23. `art/build_sound.py` cuts, cleans and levels them; `<name>` below stands for `<name>_*.wav`, `<name>_*.ogg` or `<name>.ogg`.
+
+Formats: short one-shots are mono 16-bit wav under 60 kB. The gunshots (nailer, scatter, taper) are mono Ogg Vorbis at 48 kHz, quality 6, so they keep the crack above 11 kHz and their full tail. Re-cut 2026-12-25 after testers found them unrealistic. Their imports must keep `loop=false`, because Godot imports Ogg as looping by default.
 
 | Files | Source | Page |
 | --- | --- | --- |
-| nailer, scatter, taper (gunshots) | The Free Firearm Sound Library, by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney | https://opengameart.org/content/the-free-firearm-sound-library |
+| nailer, scatter, taper (gunshots) | The Free Firearm Sound Library ("Prepared SFX Library.7z"), by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney. Near-distance takes only: nailer PPSh `P_30P`, scatter Mossberg `N_30P` and Nova `O_21P`, taper Mosin Nagant `M_21P` | https://opengameart.org/content/the-free-firearm-sound-library |
 | grunt, death | Grunts, male death and pain, by thebardofblasphemy | https://opengameart.org/content/grunts-male-death-and-pain |
 | flesh, fall | 40 wet towel hits, by qubodup | https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds |
 | flesh | 37 hits and punches, by Independent.nu | https://opengameart.org/content/37-hitspunches |

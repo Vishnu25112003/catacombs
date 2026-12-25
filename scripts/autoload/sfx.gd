@@ -3,7 +3,7 @@ extends Node
 
 ## name: [takes, volume in dB, ticks that must pass before it may play again, in ms]
 const SOUNDS := {
-	"nailer": [4, -5.0, 25], "scatter": [3, -1.0, 25], "taper": [2, 0.0, 25], "bellows": [3, -9.0, 60], "urn": [2, -2.0, 25],
+	"nailer": [4, -3.0, 25], "scatter": [3, 1.0, 25], "taper": [4, 2.0, 25], "bellows": [3, -9.0, 60], "urn": [2, -2.0, 25],
 	"boom": [3, 1.0, 25], "throw": [2, -8.0, 25],
 	"flesh": [6, -2.0, 30], "stone": [5, -9.0, 35], "clink": [2, -6.0, 40], "grunt": [5, -5.0, 90], "death": [6, 0.0, 40], "fall": [2, -3.0, 40],
 	"step": [6, -13.0, 20], "land": [2, -7.0, 40], "splash": [2, -6.0, 80],
@@ -34,7 +34,9 @@ func _ready() -> void:
 		takes.random_pitch_semitones = 0.8
 		takes.random_volume_offset_db = 1.5
 		for i in SOUNDS[id][0]:
-			takes.add_stream(-1, load("res://assets/sound/%s_%d.wav" % [id, i + 1]))
+			# Gunshots are Ogg so they keep their full crack; everything else is short raw wav.
+			var path := "res://assets/sound/%s_%d." % [id, i + 1]
+			takes.add_stream(-1, load(path + ("ogg" if ResourceLoader.exists(path + "ogg") else "wav")))
 		_bank[id] = takes
 	for i in VOICES:
 		_voices.append(voice())

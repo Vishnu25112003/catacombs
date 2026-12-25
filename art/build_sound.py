@@ -1,24 +1,30 @@
 """Cuts, cleans and levels the recordings in assets/sound (sources in CREDITS.md).
 
-    python3 -I art/build_sound.py <folder with the downloads> <assets/sound>
+    python3 -I art/build_sound.py <folder with the downloads> <assets/sound> [names to cut, default all]
 
-Needs ffmpeg. One-shots stay under 60 kB: Android crashed on larger raw buffers.
+Needs ffmpeg. Raw wav one-shots stay under 60 kB: Android crashed on larger raw buffers.
+Gunshots are Ogg Vorbis at 48 kHz instead, so they keep the crack above 11 kHz and their full tail.
 """
 import array, glob, math, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 SRC, OUT = sys.argv[1:3]
+ONLY = sys.argv[3:]
 GUNS = "ffl2/Prepared SFX Library/"
 RPG, C100, YELL, GRUNT = "f_80-cc0-rpg-sfx/", "c100/", "yell/yelling sounds/", "grunt/a.wav"
 
-# The guns were recorded outdoors: near reflections fill the gap before the field echoes back.
-ROOM = ",aecho=0.9:0.9:13|29|47|68|96:0.5|0.42|0.34|0.26|0.18"
+# The guns were recorded outdoors. A few quiet, uneven stone reflections place them in the crypt;
+# evenly spaced loud taps rang like a spring, and the World bus reverb adds the rest of the room.
+ROOM = ",aecho=0.8:0.9:7|17|31:0.28|0.18|0.1"
+# Kept full band as Ogg: these are the sounds players judge the guns by.
+SHOTS = {"nailer", "scatter", "taper"}
 
 # name: (drive in dB, extra filter, [(file, start, seconds), ...]). Drive presses the peak down so the body is heard.
 CUTS = {
-    "nailer": (11, "highpass=70" + ROOM, [(GUNS + "PPSh/P_30P.wav", t, 0.42) for t in (0.96, 4.38, 8.235, 11.415)]),
-    "scatter": (12, "highpass=45" + ROOM, [(GUNS + "Mossberg/N_30P.wav", 1.69, 0.95), (GUNS + "Mossberg/N_30P.wav", 4.955, 0.95), (GUNS + "Nova/O_21P.wav", 0.425, 0.95)]),
-    "taper": (14, "highpass=40" + ROOM, [(GUNS + "Mosin Nagant/M_26P.wav", 1.13, 1.3), (GUNS + "Mosin Nagant/M_26P.wav", 6.095, 1.3)]),
+    "nailer": (10, "highpass=70" + ROOM, [(GUNS + "PPSh/P_30P.wav", t, 0.6) for t in (0.96, 4.38, 8.235, 11.415)]),
+    "scatter": (11, "highpass=45" + ROOM, [(GUNS + "Mossberg/N_30P.wav", 1.69, 1.25), (GUNS + "Mossberg/N_30P.wav", 4.955, 1.25), (GUNS + "Nova/O_21P.wav", 0.425, 1.25)]),
+    # The near-distance takes: the mid-distance ones sound like someone else's gun across a field.
+    "taper": (14, "highpass=40" + ROOM, [(GUNS + "Mosin Nagant/M_21P.wav", t, 1.7) for t in (1.025, 5.01, 9.15, 14.13)]),
     "bellows": (3, "highpass=90,lowpass=5500,afade=in:d=0.05", [("f_flare-ignition/ignition.flac", t, 0.34) for t in (0.34, 0.42, 0.5)]),
     "urn": (6, "highpass=45", [("f_cannon-fire/cannon_fire_0.ogg", 0, 0.7), ("f_cannon-fire/cannon_fire_0.ogg", 0, 0.7, 1.12)]),
     "boom": (8, "highpass=32", [("f_explosions-4/explosion1_0.ogg", 0.01, 1.33), ("boom/a.mp3", 0.005, 1.33), ("f_cannon-fire/cannon_fire_0.ogg", 0, 1.33, 0.72)]),
@@ -68,7 +74,8 @@ def cut(job):
     path, start, length, speed = (*take, 1.0)[:4]
     path = os.path.join(SRC, path)
     start = onset(path) if start is None else start
-    rate = 44100 if length <= 0.66 else 32000 if length <= 0.92 else 22050 if length <= 1.35 else None
+    shot = name in SHOTS
+    rate = 48000 if shot else 44100 if length <= 0.66 else 32000 if length <= 0.92 else 22050 if length <= 1.35 else None
     fade = length * 0.45
     chain = ",".join(filter(None, [
         "aformat=channel_layouts=mono", "atrim=%f:%f" % (start, start + length * speed), "asetpts=PTS-STARTPTS",
@@ -76,7 +83,8 @@ def cut(job):
         "afade=out:st=%f:d=%f:curve=qsin" % (length - fade, fade)]))
     gain = drive - 1.0 - peak(path, chain)
     ffmpeg("-i", path, "-af", chain + ",volume=%fdB,alimiter=limit=0.89:level=disabled:attack=0.5:release=40:latency=1" % gain,
-           "-map_metadata", "-1", "-ac", "1", "-ar", str(rate), "-c:a", "pcm_s16le", "-bitexact", os.path.join(OUT, "%s_%d.wav" % (name, i + 1)))
+           "-map_metadata", "-1", "-ac", "1", "-ar", str(rate), *(["-c:a", "libvorbis", "-q:a", "6"] if shot else ["-c:a", "pcm_s16le", "-bitexact"]),
+           os.path.join(OUT, "%s_%d.%s" % (name, i + 1, "ogg" if shot else "wav")))
 
 
 def loop(sources, out, start, length, overlap, chain, lufs, quality):
@@ -92,9 +100,11 @@ def loop(sources, out, start, length, overlap, chain, lufs, quality):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    jobs = [(n, i, d, x, t) for n, (d, x, takes) in CUTS.items() for i, t in enumerate(takes)]
+    jobs = [(n, i, d, x, t) for n, (d, x, takes) in CUTS.items() for i, t in enumerate(takes) if not ONLY or n in ONLY]
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(cut, jobs))
+        if ONLY:
+            return
         forces, forest = os.path.join(SRC, "mus/forces.mp3"), glob.glob(os.path.join(SRC, "mus/c_dark-forest*.mp3"))[0]
         # The jet is the match flare slowed to a roar, over the fireplace's rumble.
         flare = os.path.join(SRC, "jet.wav")

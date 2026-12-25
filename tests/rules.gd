@@ -37,6 +37,9 @@ func _ready() -> void:
 	shot.setup("pot", me, Vector2.ZERO, Vector2.RIGHT)
 	_check("thrown things float too", shot.fall == 0.0)
 	shot.free()
+	m._on_pot(me, me.muzzle(), Vector2.RIGHT)
+	var pot: Projectile = m._lobs[m._lob_id]
+	_check("no gravity: a pot thrown flat flies flat", absf(pot.velocity.angle()) < 0.01)
 	m.free()
 
 	Config.rules = Rules.clean({"gravity": 200, "boost": 25, "drops": 400, "special": "damage"})

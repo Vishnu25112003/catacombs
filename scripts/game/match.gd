@@ -291,7 +291,10 @@ func _on_shot(f: Fighter, weapon: String, origin: Vector2, dir: Vector2) -> void
 
 
 func _on_pot(f: Fighter, origin: Vector2, dir: Vector2) -> void:
-	_fire(f, "pot", origin, PackedFloat32Array([(dir + Vector2(0, -0.25)).angle()]))
+	# Lifted a little so it arcs onto what you aim at. Less gravity means less arc to make up;
+	# with none, any lift would carry it away from the aim forever.
+	var lift := 0.25 * minf(f.rules.gravity, 100.0) / 100.0
+	_fire(f, "pot", origin, PackedFloat32Array([(dir + Vector2(0, -lift)).angle()]))
 
 
 func _on_bash(f: Fighter) -> void:
