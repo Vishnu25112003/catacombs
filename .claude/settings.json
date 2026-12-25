@@ -1,0 +1,20 @@
+{
+  "enabledPlugins": {
+    "godot-development@claude-code-game-development": true,
+    "game-architecture@claude-code-game-development": true,
+    "multiplayer-networking@claude-code-game-development": true,
+    "input-systems@claude-code-game-development": true,
+    "physics-simulation@claude-code-game-development": true,
+    "ui-game-design@claude-code-game-development": true,
+    "performance-optimization@claude-code-game-development": true,
+    "playtesting@claude-code-game-development": true
+  },
+  "extraKnownMarketplaces": {
+    "claude-code-game-development": {
+      "source": {
+        "source": "github",
+        "repo": "HermeticOrmus/claude-code-game-development"
+      }
+    }
+  }
+}

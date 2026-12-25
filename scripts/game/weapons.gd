@@ -1,0 +1,32 @@
+class_name Weapons
+extends RefCounted
+## Weapon table. Speeds are px/s, times are seconds, spread is radians.
+
+const DEFS := {
+	"nailer": {"name": "Coffin Nailer", "damage": 9.0, "rate": 0.11, "mag": 28, "reserve": 112,
+		"reload": 1.3, "speed": 1500.0, "spread": 0.05, "pellets": 1, "ttl": 0.9, "kick": 30.0,
+		"range": 900.0, "sound": "nailer", "reload_sound": "reload_nailer"},
+	"scatter": {"name": "Bone Scatter", "damage": 11.0, "rate": 0.75, "mag": 5, "reserve": 20,
+		"reload": 1.7, "speed": 1300.0, "spread": 0.17, "pellets": 7, "ttl": 0.34, "kick": 260.0,
+		"range": 380.0, "sound": "scatter", "reload_sound": "reload_scatter"},
+	"taper": {"name": "Long Taper", "damage": 68.0, "rate": 1.15, "mag": 4, "reserve": 12,
+		"reload": 2.0, "speed": 3400.0, "spread": 0.004, "pellets": 1, "ttl": 0.8, "kick": 180.0,
+		"range": 1500.0, "sound": "taper", "reload_sound": "reload_heavy"},
+	"bellows": {"name": "Bellows", "damage": 5.0, "rate": 0.05, "mag": 70, "reserve": 140,
+		"reload": 1.8, "speed": 620.0, "spread": 0.16, "pellets": 1, "ttl": 0.42, "kick": 12.0,
+		"range": 230.0, "sound": "bellows", "reload_sound": "reload_heavy", "flame": true},
+	"urn": {"name": "Urn Mortar", "damage": 78.0, "rate": 0.95, "mag": 3, "reserve": 9,
+		"reload": 2.1, "speed": 880.0, "spread": 0.02, "pellets": 1, "ttl": 3.0, "kick": 220.0,
+		"range": 750.0, "sound": "urn", "reload_sound": "reload_heavy", "gravity": 700.0, "splash": 150.0},
+}
+
+const POT := {"name": "Firepot", "sound": "throw", "damage": 85.0, "speed": 760.0, "ttl": 1.5,
+	"gravity": 1100.0, "splash": 170.0, "bounces": 6}
+
+## Everyone always carries this one. Reach is from the middle of the body; width is the half angle of the swing.
+const SNUFFER := {"name": "Candle Snuffer", "sound": "throw", "damage": 35.0, "rate": 0.5, "reach": 88.0,
+	"width": 1.0, "push": 340.0, "lunge": 220.0}
+
+
+static func get_def(id: String) -> Dictionary:
+	return {"pot": POT, "snuffer": SNUFFER}.get(id, DEFS.get(id, {}))

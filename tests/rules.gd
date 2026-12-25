@@ -1,0 +1,227 @@
+extends Node
+## Each match rule does what its row says, on one fighter in the real map.
+
+const OPEN := Vector2(1100, 1020)
+
+var m: Match
+var fails := 0
+
+
+func _ready() -> void:
+	Config.opponents = 1
+	Match.autoplay = false
+	_check("nonsense becomes normal", Rules.clean({"gravity": 7, "boost": "x", "weapon": [], "extra": 1}) == Rules.normal())
+	Config.rules = Rules.clean({"minutes": 2, "gravity": 0, "boost": Rules.ENDLESS, "drops": 0, "weapon": "urn", "special": "healing"})
+	var me := await _open()
+	_check("match length", m.time_left > 115.0 and m.time_left <= 120.0)
+	_check("no weapon drops, wax stays", not m.pickups.any(func(p): return Weapons.DEFS.has(p.kind)) and m.pickups.any(func(p): return p.kind == "wax"))
+	_check("first weapon", me.slots.size() == 1 and me.slots[0].id == "urn")
+	me.slots[0].mag = 0
+	me.slots[0].reserve = 0
+	await _ticks(2)
+	_check("first weapon never runs out for good", me.slots[0].reserve > 0 or me.slots[0].mag > 0)
+	var y := me.position.y
+	await _move(me, 0, 60)
+	_check("no gravity: hovers", absf(me.position.y - y) < 5.0)
+	await _move(me, -1, 25)
+	_check("flies up", me.position.y < y - 60.0)
+	_check("endless boost", me.fuel == 1.0)
+	y = me.position.y
+	await _move(me, 1, 40)  # it has to stop rising first
+	_check("dives", me.position.y > y + 40.0)
+	me.health = 50.0
+	me.since_hurt = 5.0
+	await _ticks(60)
+	_check("heals by itself", me.health > 54.0 and me.health < 58.0)
+	var shot := Projectile.new()
+	shot.setup("pot", me, Vector2.ZERO, Vector2.RIGHT)
+	_check("thrown things float too", shot.fall == 0.0)
+	shot.free()
+	m.free()
+
+	Config.rules = Rules.clean({"gravity": 200, "boost": 25, "drops": 400, "special": "damage"})
+	me = await _open()
+	_check("weapons come back four times as fast", m.pickups[0].wait == 5.0)
+	await _move(me, 0, 60)
+	y = me.position.y
+	await _move(me, -1, 30)
+	_check("double gravity: still takes off", me.position.y < y - 25.0)
+	_check("a quarter of the boost", me.fuel < 1.0 - 0.42 * Fighter.PACE * 4.0 * 0.4)
+	me.shield = 0.0
+	me.take_damage(20.0, null, "nailer")
+	_check("double damage", me.health == 60.0)
+	m.free()
+
+	Config.rules = Rules.clean({"special": "reload"})
+	me = await _open()
+	await _crouch(me)
+	await _pots(me)
+	await _bash(me)
+	me.slots[0].mag = 0
+	await _ticks(45)  # the nailer normally takes 78
+	_check("fast reload", me.slots[0].mag == 28)
+	m.free()
+
+	Config.rules = Rules.clean({"minutes": Rules.LIMITLESS})
+	me = await _open()
+	await _ticks(30)
+	_check("no limit: the match goes on", m.time_left == INF and not m.over)
+	_check("friends hear there is no clock", Wire.read_snapshot(Wire.pack_snapshot(1, m.time_left, m.fighters, m.pickups, {})).time_left == INF)
+	m._finish()
+	_check("until it is finished", m.over)
+	get_tree().paused = false
+	m.free()
+
+	Net.mode = Net.Mode.HOST
+	Net.roster = [{"peer": 1, "name": "Host"}]
+	Net.lineup = [{"peer": 1, "name": "Host"}, {"peer": 77, "name": "Gone"}]
+	m = load("res://scenes/match.tscn").instantiate()
+	add_child(m)
+	var lost := m.fighters[1]
+	_check("a friend lost while loading is out, without a bot", lost.gone and not lost.alive and Net.lineup[1].peer == 0 \
+		and not lost.get_children().any(func(c): return c is BotBrain))
+	lost.kills = 4
+	await _ticks(200)
+	_check("and stays out, last in the table with their score", not lost.alive and m.ranking()[-1] == lost and lost.kills == 4)
+	_check("someone new gets a new place", Net._slot_for("New") == 2)
+	_check("whoever comes back gets their own", Net._slot_for("Gone") == 1)
+	m.seat(1, "Gone", 78)
+	_check("with their score", lost.alive and not lost.gone and lost.kills == 4)
+	m.guest_left(78)
+	while Net.lineup.size() < Net.CROWD:
+		Net.lineup.append({"peer": 90, "name": "Other"})
+	_check("a long match uses its empty places again", Net._slot_for("New") == 1)
+	m.seat(1, "New", 79)
+	_check("starting from nothing", lost.alive and lost.kills == 0 and lost.display_name == "New")
+	Net.mode = Net.Mode.OFF
+	print("rules: %d failed" % fails)
+	get_tree().quit(1 if fails else 0)
+
+
+func _crouch(me: Fighter) -> void:
+	await _ticks(40)
+	me.shield = 0.0
+	me.take_damage(20.0, null, "nailer")
+	_check("standing takes a whole hit", me.health == 80.0)
+	var feet := me.position.y
+	me.intent.move = Vector2(0, 1)
+	await _ticks(5)
+	me.take_damage(20.0, null, "nailer")
+	_check("crouching takes half", me.crouching and me.health == 70.0)
+	await _ticks(1)
+	_check("the loss is shown", me.lost == 30.0 and me.trail > me.health)
+	var over := PhysicsRayQueryParameters2D.create(me.position + Vector2(-60, -24), me.position + Vector2(60, -24), 2)
+	_check("shots pass over a crouch", me.get_world_2d().direct_space_state.intersect_ray(over).is_empty())
+	var sent := Wire.read_snapshot(Wire.pack_snapshot(1, 1.0, m.fighters, m.pickups, {}))
+	_check("friends see the crouch", sent.fighters[0].crouching and not sent.fighters[1].crouching)
+	var x := me.position.x
+	me.intent.move = Vector2(1, 1)
+	await _ticks(20)
+	_check("creeps along slowly", me.crouching and me.position.x - x > 15.0 and me.position.x - x < 60.0)
+	me.intent.move = Vector2.ZERO
+	await _ticks(60)
+	_check("stands up where it was", not me.crouching and absf(me.position.y - feet) < 1.0)
+	_check("the pale part drains away", me.trail == me.health)
+
+
+func _pots(me: Fighter) -> void:
+	var pile: Pickup = m.pickups.filter(func(p): return p.kind == "pots")[0]
+	me.respawn(pile.position)
+	me.pots = 2
+	await _ticks(5)
+	_check("room for one firepot takes one, the other stays", me.pots == 3 and pile.count == 1)
+	var sent := Wire.read_snapshot(Wire.pack_snapshot(1, 1.0, m.fighters, m.pickups, {}))
+	_check("friends see the one left", sent.piles >> m.pickups.find(pile) * 2 & 3 == 1)
+	me.position = OPEN
+	var other := m.fighters[1]
+	other.pots = 0
+	other.process_mode = Node.PROCESS_MODE_INHERIT
+	other.get_children().filter(func(c): return c is BotBrain)[0].free()
+	other.respawn(pile.position)
+	other.pots = 0
+	await _ticks(5)
+	_check("another player takes the one left", other.pots == 1 and pile.count == 0)
+	pile._left = 0.0
+	other.pots = 0
+	other.position = pile.position
+	other.velocity = Vector2.ZERO
+	await _ticks(5)
+	_check("a full pile gives two, never three", other.pots == 2 and pile.count == 0)
+	other.process_mode = Node.PROCESS_MODE_DISABLED
+	other.position = Vector2(3300, 1500)
+
+
+func _bash(me: Fighter) -> void:
+	var other := m.fighters[1]
+	me.respawn(OPEN)
+	await _ticks(40)
+	me.intent.aim = Vector2.RIGHT
+	var spot := me.position
+	var swing := func(at: Vector2) -> float:
+		other.respawn(at)
+		other.shield = 0.0
+		me.position = spot
+		me.velocity = Vector2.ZERO
+		await _ticks(35)  # past the wait between swings
+		me.intent.bash = true
+		await _ticks(1)
+		me.intent.bash = false
+		await _ticks(2)
+		return 100.0 - other.health
+	me.slots[0].mag = 0
+	_check("a swing hurts someone close, even while reloading", await swing.call(spot + Vector2(60, 0)) == 35.0 and me.reload_left > 0.0)
+	_check("and shoves them away", other.velocity.x > 100.0)
+	_check("not someone behind", await swing.call(spot - Vector2(60, 0)) == 0.0)
+	_check("nor out of reach", await swing.call(spot + Vector2(140, 0)) == 0.0)
+	var wall := StaticBody2D.new()
+	var shape := CollisionShape2D.new()
+	shape.shape = RectangleShape2D.new()
+	shape.shape.size = Vector2(4, 200)
+	wall.add_child(shape)
+	wall.position = spot + Vector2(42, 0)
+	m.add_child(wall)
+	_check("nor through a wall", await swing.call(spot + Vector2(66, 0)) == 0.0)
+	wall.free()
+	other.respawn(spot + Vector2(50, 0))
+	other.shield = 0.0
+	me.kills = 0
+	me.intent.bash = true
+	for i in 100:
+		await _ticks(1)
+		if other.alive:
+			other.position = me.position + Vector2(50, 0)
+	me.intent.bash = false
+	_check("three swings snuff someone out, half a second apart", not other.alive and me.kills == 1)
+	var i := Intent.new()
+	i.bash = true
+	var back := Intent.new()
+	Wire.read_intent(Wire.pack_intent(i), 0, back)
+	_check("a friend's swing reaches the host", back.bash and not back.reload)
+
+
+func _open() -> Fighter:
+	m = load("res://scenes/match.tscn").instantiate()
+	add_child(m)
+	m.fighters[1].process_mode = Node.PROCESS_MODE_DISABLED
+	m.fighters[1].position = Vector2(3300, 1500)
+	var me := m.fighters[0]
+	me.get_children().filter(func(c): return c is HumanInput)[0].free()
+	me.respawn(OPEN)
+	await _ticks(2)
+	return me
+
+
+func _move(me: Fighter, y: float, ticks: int) -> void:
+	me.intent.move = Vector2(0, y)
+	await _ticks(ticks)
+	me.intent.move = Vector2.ZERO
+
+
+func _ticks(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func _check(what: String, good: bool) -> void:
+	print("ok   " if good else "FAIL ", what)
+	fails += int(not good)
