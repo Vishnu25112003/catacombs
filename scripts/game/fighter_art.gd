@@ -188,19 +188,22 @@ func _gun() -> void:
 	var kick := pow(maxf(0.0, 1.0 - f.since_shot / 0.16), 2.0)
 	if f.weapon_id() == "bellows":
 		kick *= 0.2
-	var tilt := -0.22 * kick
+	# The muzzle climbs only once the round is out, so the flash and the shot leave along the aim.
+	var tilt := -0.22 * kick * clampf(f.since_shot / 0.05, 0.0, 1.0)
 	if f.reload_left > 0.0:  # lowered, and shaken as the rounds go in
 		tilt = 0.5 + 0.07 * sin(_t * 19.0)
 	if f.since_bash < SWING:  # held low, out of the way
 		tilt = 0.9
-	var hold := Vector2(0, -4.0 + Fighter.LOW * 0.5 * _low + 33.0 * maxf(0.0, _give)) + Vector2(_lean * 20.0, 0)
+	# Held where Fighter.hand() is, not swung out with the lean, so shots start at the barrel in flight too.
+	var hold := Vector2(0, -4.0 + Fighter.LOW * 0.5 * _low + 33.0 * maxf(0.0, _give))
 	draw_set_transform(hold - f.intent.aim * 9.0 * kick, a + tilt * flip, Vector2(1, flip))
 	draw_gun(self, f.weapon_id())
 	draw_texture_rect(HAND, Rect2(1, -1, 13, 13), false)
 	if f.since_shot < 0.05 and f.weapon_id() != "bellows":
 		var r := 26.0 * (1.0 - f.since_shot * 8.0)
-		draw_texture_rect(Look.glow(), Rect2(Vector2(58, -2) - Vector2(r, r) * 1.6, Vector2(r, r) * 3.2), false, Color(1.0, 0.75, 0.35, 0.9))
-		draw_colored_polygon(PackedVector2Array([Vector2(50, -6), Vector2(50 + r * 1.7, -2), Vector2(50, 3)]), Color(1.0, 0.95, 0.75))
+		var tip := float(Weapons.DEFS[f.weapon_id()].get("muzzle", 40.0)) - 2.0
+		draw_texture_rect(Look.glow(), Rect2(Vector2(tip + 8.0, 0) - Vector2(r, r) * 1.6, Vector2(r, r) * 3.2), false, Color(1.0, 0.75, 0.35, 0.9))
+		draw_colored_polygon(PackedVector2Array([Vector2(tip, -4), Vector2(tip + r * 1.7, 0), Vector2(tip, 5)]), Color(1.0, 0.95, 0.75))
 
 
 ## Swung overhead in the other hand: quick through the middle, with a pale trail behind the bell.

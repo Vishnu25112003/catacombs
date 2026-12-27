@@ -124,8 +124,13 @@ func weapon_id() -> String:
 	return slots[active].id if not slots.is_empty() else rules.weapon
 
 
+## The tip of the barrel as FighterArt draws it: from the hand, along the aim.
 func muzzle() -> Vector2:
-	return global_position + Vector2(0, LOW * 0.5 - 4.0 if crouching else -4.0) + intent.aim * 40.0
+	return hand() + intent.aim * float(Weapons.DEFS[weapon_id()].get("muzzle", 40.0))
+
+
+func hand() -> Vector2:
+	return global_position + Vector2(0, LOW * 0.5 - 4.0 if crouching else -4.0)
 
 
 func _physics_process(delta: float) -> void:
