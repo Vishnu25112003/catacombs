@@ -3,6 +3,7 @@ extends Node
 
 var m: Match
 var failed := false
+var _held := false
 
 
 func _ready() -> void:
@@ -11,8 +12,10 @@ func _ready() -> void:
 	Config.rules = Rules.normal()
 	_check("music and jet loop", Sfx.MUSIC.values().all(func(s): return s.loop) and Sfx.JET.loop)
 	_check("sounds are short and small", Sfx._bank.values().all(func(b): return range(b.streams_count).all(func(i):
-		var s: AudioStreamWAV = b.get_stream(i)
-		# Android crashed on a buffer above 60 kB, so they stay well below it.
+		var s: AudioStream = b.get_stream(i)
+		if s is AudioStreamOggVorbis:  # the gunshots: compressed, so no raw buffer to keep small
+			return s.get_length() > 0.03 and s.get_length() < 3.0 and not s.loop
+		# Android crashed on a raw buffer above 60 kB, so they stay well below it.
 		return s.get_length() > 0.03 and s.get_length() < 3.0 and s.data.size() < 60000 and s.loop_mode == AudioStreamWAV.LOOP_DISABLED)))
 	Match.autoplay = false
 	m = load("res://scenes/match.tscn").instantiate()
@@ -88,6 +91,10 @@ func _ready() -> void:
 	_finger(6, Vector2.ZERO, false)
 	pad.put("pot", Vector2(-500, 5000))
 	_check("controls cannot be lost off screen", Rect2(Vector2.ZERO, pad.size).encloses(Rect2(pad.place("pot"), Vector2.ZERO).grow(pad.radius("pot") - 0.1)))
+	pad.put("pot", Vector2(400, -50))
+	_check("controls reach the very top", is_equal_approx(pad.place("pot").y, pad.radius("pot")))
+	pad.put("pot", Vector2(pad.size.x, 0))
+	_check("but stay clear of the pause button", pad.place("pot").y - pad.radius("pot") >= TouchControls.PAUSE_CORNER.y - 0.1)
 	Config.controls = Config.CONTROLS.duplicate()
 	m._pause()
 	_check("pause stops play and lifts fingers", get_tree().paused and m.touch.move == Vector2.ZERO)
@@ -96,6 +103,19 @@ func _ready() -> void:
 	editor._pad.picked = "reload"
 	editor._resize(ControlsEditor.STEP)
 	_check("controls can be resized mid-match", is_equal_approx(Config.controls.reload.z, 1.1) and not pad.visible)
+	for i in 10:
+		editor._resize(-ControlsEditor.STEP)
+	var small: float = Config.controls.reload.z
+	for i in 20:
+		editor._resize(ControlsEditor.STEP)
+	_check("sizes run from half to double", is_equal_approx(small, 0.5) and is_equal_approx(Config.controls.reload.z, 2.0))
+	var from := editor._pad.place("reload")
+	editor._gui_input(_mouse(from, true))
+	editor._gui_input(_mouse(Vector2(editor.size.x * 0.5, 0)))
+	editor._gui_input(_mouse(Vector2(editor.size.x * 0.5, 0), false))
+	await get_tree().process_frame
+	_check("a control can be dragged to the top", is_equal_approx(editor._pad.place("reload").y, editor._pad.radius("reload")))
+	_check("and the bar steps out of its way", editor.bar.position.y > editor.size.y * 0.5)
 	editor._reset()
 	editor.closed.emit()
 	await get_tree().process_frame
@@ -121,6 +141,21 @@ func _finger(i: int, at: Vector2, down: bool) -> void:
 	e.position = at
 	e.pressed = down
 	get_viewport().push_input(e, true)
+
+
+## Mouse events as the editor gets them; a phone's first finger arrives as these too.
+func _mouse(at: Vector2, down := true, motion := true) -> InputEvent:
+	if motion and down and _held:
+		var mm := InputEventMouseMotion.new()
+		mm.position = at
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		return mm
+	_held = down
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = down
+	mb.position = at
+	return mb
 
 
 func _drag(i: int, at: Vector2) -> void:

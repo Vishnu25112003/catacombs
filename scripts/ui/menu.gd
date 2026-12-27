@@ -6,6 +6,8 @@ var _holder: MarginContainer
 var _count: Label
 var _editor: ControlsEditor
 var _rules: RulesPage
+var _listening := ""  # the action waiting for a key on the keyboard page
+var _key_buttons := {}
 
 
 func _ready() -> void:
@@ -30,6 +32,7 @@ func _ready() -> void:
 
 func open(id: String) -> void:
 	page = id
+	_listening = ""
 	for c in _holder.get_children():
 		_holder.remove_child(c)
 		c.queue_free()
@@ -37,6 +40,7 @@ func open(id: String) -> void:
 	match id:
 		"setup": content = _setup()
 		"settings": content = _settings()
+		"keys": content = _keys()
 		_: content = _home()
 	content.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	content.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -61,6 +65,9 @@ func _back() -> void:
 		_rules.finish()
 	elif page == "home":
 		get_tree().quit()
+	elif page == "keys":
+		Config.save()
+		open("settings")
 	else:
 		Config.save()
 		open("home")
@@ -192,12 +199,80 @@ func _settings() -> Control:
 	music.toggled.connect(func(on): music.icon = Look.ICONS["sound" if on else "mute"])
 	col.add_child(music)
 	col.add_child(_switch("Screen movement", "swords", Config.shake, func(on): Config.shake = on))
-	col.add_child(Look.button("Touch controls", _edit_controls, "cog"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	for b: Button in [Look.button("Touch controls", _edit_controls, "cog"), Look.button("Keyboard", open.bind("keys"), "cog")]:
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		row.add_child(b)
+	col.add_child(row)
 	var credit := Look.label("Icons by Lorc and Delapouite, game-icons.net, CC BY 3.0.\nStone textures by Poly Haven, CC0. Grenze typefaces by Omnibus-Type.", 21, Look.LIME)
 	col.add_child(credit)
 	col.add_child(Look.button("Back", _back))
 	sound.grab_focus.call_deferred()
 	return made[0]
+
+
+const KEY_NAMES := {
+	"left": "Move left", "right": "Move right", "up": "Fly up", "down": "Crouch and dive", "fire": "Fire",
+	"pot": "Throw firepot", "swap": "Swap weapon", "reload": "Reload", "bash": "Candle snuffer",
+}
+const MOUSE_NAMES := {"fire": "Left mouse", "pot": "Right mouse"}
+
+
+func _keys() -> Control:
+	var made := _panel("Keyboard controls")
+	var col: VBoxContainer = made[1]
+	col.add_child(Look.label("Pick an action, then press its new key. Esc cancels.", 24, Look.LIME))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 6)
+	col.add_child(grid)
+	_listening = ""
+	_key_buttons = {}
+	for id in Config.KEYS:
+		grid.add_child(Look.label(KEY_NAMES[id], 26))
+		var b := Look.button("", _listen.bind(id))
+		b.custom_minimum_size.x = 230
+		b.accessibility_name = KEY_NAMES[id]
+		grid.add_child(b)
+		_key_buttons[id] = b
+	_show_keys()
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	foot.add_child(Look.button("Reset keys", func():
+		Config.keys = Config.KEYS.duplicate(true)
+		_listening = ""
+		_show_keys()))
+	foot.add_child(Look.button("Back", _back))
+	col.add_child(foot)
+	_key_buttons.left.grab_focus.call_deferred()
+	return made[0]
+
+
+func _listen(id: String) -> void:
+	_listening = id
+	_show_keys()
+
+
+func _show_keys() -> void:
+	for id in _key_buttons:
+		var names: Array = Config.keys[id].map(func(k): return OS.get_keycode_string(k))
+		if MOUSE_NAMES.has(id):
+			names.append(MOUSE_NAMES[id])
+		_key_buttons[id].text = "Press a key..." if id == _listening else (" / ".join(names) if not names.is_empty() else "None")
+
+
+## While an action waits for its key, every key goes to it, before buttons can act on it.
+func _input(event: InputEvent) -> void:
+	if _listening == "" or not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	get_viewport().set_input_as_handled()
+	if event.physical_keycode != KEY_ESCAPE and event.physical_keycode != KEY_NONE:
+		Config.bind_key(_listening, event.physical_keycode)
+		Config.save()
+	_listening = ""
+	_show_keys()
 
 
 func _edit_controls() -> void:

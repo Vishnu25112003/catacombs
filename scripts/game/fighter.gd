@@ -178,6 +178,16 @@ func step_move(delta: float) -> void:
 	velocity.y = clampf(velocity.y, -MAX_RISE * rush, MAX_FALL * (0.35 if wet else 1.0))
 	move_and_slide()
 	grounded = is_on_floor()
+	_separate()
+
+
+## A soft nudge out of anyone we stand inside, so two fighters never share one spot. Walls still stop it.
+func _separate() -> void:
+	for f: Fighter in get_tree().get_nodes_in_group("fighters"):
+		var dx := position.x - f.position.x
+		var overlap := RADIUS * 2.0 - absf(dx)
+		if f != self and f.alive and overlap > 0.0 and absf(position.y - f.position.y) < HEIGHT:
+			move_and_collide(Vector2((signf(dx) if dx != 0.0 else signf(id - f.id)) * overlap * 0.1, 0.0))
 
 
 func _shove(by: Vector2) -> void:

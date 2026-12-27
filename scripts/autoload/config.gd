@@ -10,9 +10,16 @@ const CONTROLS := {
 	"move": Vector3(160, 150, 1), "aim": Vector3(-160, 170, 1), "pot": Vector3(-330, 80, 1),
 	"swap": Vector3(-70, 340, 1), "reload": Vector3(-170, 340, 1), "bash": Vector3(-330, 195, 1),
 }
-const CONTROL_SIZES := Vector2(0.7, 1.6)
+const CONTROL_SIZES := Vector2(0.5, 2.0)
+## Keyboard: physical keys for each action, so they stay put on any layout. The left mouse
+## button always fires and the right one always throws, whatever is set here.
+const KEYS := {
+	"left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT], "up": [KEY_W, KEY_UP, KEY_SPACE], "down": [KEY_S, KEY_DOWN],
+	"fire": [], "pot": [KEY_G], "swap": [KEY_Q], "reload": [KEY_R], "bash": [KEY_F],
+}
 
 var controls := CONTROLS.duplicate()
+var keys := KEYS.duplicate(true)
 var opponents := 4
 var player_name := ""
 var skill := 1
@@ -37,6 +44,10 @@ func _ready() -> void:
 			var spot: Variant = f.get_value("controls", id, CONTROLS[id])
 			if spot is Vector3 and spot.is_finite():
 				controls[id] = Vector3(spot.x, spot.y, clampf(spot.z, CONTROL_SIZES.x, CONTROL_SIZES.y))
+		for id in KEYS:
+			var held: Variant = f.get_value("keys", id, KEYS[id])
+			if held is Array and held.all(func(k): return k is int and k > 0 and k != KEY_ESCAPE):
+				keys[id] = held
 		music = bool(f.get_value("device", "music", true))
 		sound = bool(f.get_value("device", "sound", true))
 		shake = bool(f.get_value("device", "shake", true))
@@ -61,7 +72,20 @@ func save() -> void:
 	f.set_value("device", "shake", shake)
 	for id in controls:
 		f.set_value("controls", id, controls[id])
+	for id in keys:
+		f.set_value("keys", id, keys[id])
 	f.save(PATH)
+
+
+## Gives an action this one key, taking it from any other action that had it.
+func bind_key(action: String, key: Key) -> void:
+	for id in keys:
+		keys[id] = keys[id].filter(func(k): return k != key)
+	keys[action] = [key]
+
+
+func key_held(action: String) -> bool:
+	return keys[action].any(func(k): return Input.is_physical_key_pressed(k))
 
 
 ## Notch and rounded-corner insets in viewport units: x = left, y = right.

@@ -57,6 +57,7 @@ func _ready() -> void:
 
 	Config.rules = Rules.clean({"special": "reload"})
 	me = await _open()
+	await _overlap(me)
 	await _crouch(me)
 	await _pots(me)
 	await _bash(me)
@@ -250,6 +251,20 @@ func _open() -> Fighter:
 	me.respawn(OPEN)
 	await _ticks(2)
 	return me
+
+
+## Two fighters dropped on one spot: their bodies ease apart and their names stack.
+func _overlap(me: Fighter) -> void:
+	var other := m.fighters[1]
+	other.position = me.position + Vector2(3, 0)
+	await _ticks(1)
+	var art: FighterArt = other.get_children().filter(func(c): return c is FighterArt)[0]
+	_check("names of fighters side by side stack", art._name_lift() > 0.0)
+	await _ticks(40)
+	_check("bodies in one spot ease apart (%d px)" % absf(other.position.x - me.position.x), absf(other.position.x - me.position.x) >= Fighter.RADIUS * 2.0 - 1.0)
+	other.position = Vector2(3300, 1500)
+	me.respawn(OPEN)
+	await _ticks(2)
 
 
 func _move(me: Fighter, y: float, ticks: int) -> void:
