@@ -44,12 +44,28 @@ match and `tests/online.sh <dir>` only the online one; `tests/crowd.sh <dir> lan
 3. In Godot, Editor Settings > Export > Android: set the Java SDK path, Android SDK path and debug keystore.
 4. `godot --headless --export-debug Android build/catacombs.apk`
 
+### Release files
+
+The release key is `~/keys/catacombs-upload.keystore`, with its password in the file next to it. Keep a copy of both somewhere
+safe, and never commit them. Raise `version/code` in both Android presets for every upload.
+
+    export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=~/keys/catacombs-upload.keystore
+    export GODOT_ANDROID_KEYSTORE_RELEASE_USER=catacombs
+    export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$(cat ~/keys/catacombs-upload-password.txt)"
+    godot --headless --export-release Android build/catacombs.apk          # to give to testers
+    godot --headless --export-release "Google Play" build/catacombs.aab    # to upload
+
+The second needs `android_source.zip` among Godot's export templates, and once `--install-android-build-template`.
+The privacy policy is `legal/privacy.txt`, shown under Settings. Change it when the game handles data differently.
+The relay also shows it at `/privacy`, the link for the store pages, so deploy the relay after changing it. Store texts and form
+answers are in `store/listing.md`.
+
 ## iOS build
 
 Needs a Mac with Xcode, an Apple team ID (set it in the iOS export preset) and
 Godot's iOS export template. Export the Xcode project, then sign and run it from Xcode.
 
-Change `org.example.catacombs` in `export_presets.cfg` to your own identifier first.
+The app ID is `com.catacombsplay.game` in `export_presets.cfg`. It can only be changed before the first store upload.
 
 ## Play worldwide
 
@@ -61,7 +77,8 @@ Tap Play worldwide. It needs internet and the same game version, but no code:
 - **Public rooms:** Create public room lists your room for everyone, with your own rules. Others tap it, or
   tap Join a random room, before or during the match.
 
-Strangers see the name you typed, so don't use your full name.
+Strangers never see the name you typed, only one the game picks, like "Tallow 27" (`ALIASES` in `net.gd`, and the same list
+in `relay/worker.js`).
 
 ## Play with friends
 
@@ -97,7 +114,7 @@ with a firewall, allow UDP ports 27431 (match) and 27432 (finding games).
 
 Mobile networks block phones from reaching each other directly, so online matches pass
 through a small relay, `relay/worker.js`, on Cloudflare's free plan. It hands out codes, keeps
-the list of public rooms and passes messages on; the host's phone still runs the match. It is live, and `relay` in
+the list of public rooms, passes messages on and turns away floods; the host's phone still runs the match. It is live, and `relay` in
 `scripts/autoload/net.gd` holds its address. To update it, or move it to another account:
 
     cd relay

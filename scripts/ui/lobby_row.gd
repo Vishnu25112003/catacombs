@@ -18,6 +18,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	var filled := Net.roster.size()
+	var people := "In the room: " + ", ".join(Net.roster.map(func(p): return p.name))
+	if accessibility_name != people:
+		accessibility_name = people
 	_places = Net.seats() if Net.rules.players != Rules.UNLIMITED else clampi(filled + 1, 8, Net.MAX_PLAYERS)
 	custom_minimum_size.x = GAP * _places if _places > 8 else 0.0
 	(get_parent() as Control).clip_contents = _places > 8  # otherwise the glow may spill over the frame

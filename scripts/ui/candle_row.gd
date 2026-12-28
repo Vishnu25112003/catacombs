@@ -15,7 +15,7 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(GAP * COUNT, 150)
 	size_flags_horizontal = SIZE_SHRINK_BEGIN
 	focus_mode = FOCUS_ALL
-	accessibility_name = "Opponents"
+	_name_it()
 
 
 func _process(delta: float) -> void:
@@ -23,10 +23,15 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _name_it() -> void:
+	accessibility_name = "Opponents, %d of %d. Left and right change it" % [value, COUNT]
+
+
 func _set_value(v: int) -> void:
 	v = clampi(v, 1, COUNT)
 	if v != value:
 		value = v
+		_name_it()
 		Sfx.play_ui("tap")
 		changed.emit(value)
 

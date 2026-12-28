@@ -3,5 +3,7 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "LOBBY", "class_name": "Lobby" }] },
+  // Rooms opened or entered from one address. High enough for an office that shares one.
+  "ratelimits": [{ "name": "DOORS", "namespace_id": "2701", "simple": { "limit": 200, "period": 60 } }],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Lobby"] }]
 }

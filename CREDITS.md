@@ -11,7 +11,7 @@ Third-party files, with their licences:
 | `assets/icons/` person, sound, mute, reload, door, wifi | Delapouite, https://game-icons.net | CC BY 3.0, as above | Background removed, resized |
 | `fonts/` | Grenze and Grenze Gotisch, Omnibus-Type | SIL Open Font License, see `fonts/OFL-*.txt` | None |
 
-Added 2026-12-22. The CC BY icons require the credit shown in the game's Settings screen; keep it there.
+Added 2026-12-22. The CC BY icons, the fonts and Godot Engine require the texts shown under Settings > Credits and licences (`licences()` in `scripts/ui/text_page.gd`); keep them there.
 
 ## Sounds and music
 

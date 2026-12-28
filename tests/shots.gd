@@ -11,6 +11,12 @@ func _ready() -> void:
 	for id in ["setup", "settings"]:
 		menu.open(id)
 		await _snap(out + "/%s.png" % id, 0.4)
+	menu._read("Privacy", FileAccess.get_file_as_string(TextPage.PRIVACY))
+	await _snap(out + "/privacy.png", 0.4)
+	menu._back()
+	menu._read("Credits and licences", TextPage.licences())
+	await _snap(out + "/licences.png", 0.6)
+	menu._back()
 	menu._edit_controls()
 	await _snap(out + "/controls.png", 0.3)
 	menu._editor.finish()
@@ -27,9 +33,9 @@ func _ready() -> void:
 	await _snap(out + "/friends.png", 0.4)
 	friends.world = true
 	Net.world = {"playground": 7, "rooms": [
-		{"code": "K7MP2", "name": "Asha", "players": 3, "max": 8, "minutes": 10, "playing": true},
-		{"code": "K7MP3", "name": "Ravi", "players": 5, "max": 0, "minutes": 0, "playing": true},
-		{"code": "K7MP4", "name": "Mina", "players": 1, "max": 16, "minutes": 30, "playing": false}]}
+		{"code": "K7MP2", "name": "Ember 41", "players": 3, "max": 8, "minutes": 10, "playing": true},
+		{"code": "K7MP3", "name": "Moth 73", "players": 5, "max": 0, "minutes": 0, "playing": true},
+		{"code": "K7MP4", "name": "Sconce 18", "players": 1, "max": 16, "minutes": 30, "playing": false}]}
 	friends._show_choose()
 	Net.stop_browsing()
 	await _snap(out + "/world.png", 0.4)

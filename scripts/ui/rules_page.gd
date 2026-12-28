@@ -75,7 +75,7 @@ func _row(id: String) -> HBoxContainer:
 	for c: Control in [less, value, more]:
 		row.add_child(c)
 	for b: Button in [less, more]:
-		b.custom_minimum_size = Vector2(70, 70)
+		b.custom_minimum_size = Vector2(70, 80)
 	_rows[id] = [less, value, more]
 	return row
 

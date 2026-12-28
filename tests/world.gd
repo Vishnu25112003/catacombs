@@ -32,8 +32,9 @@ func _host() -> void:
 	await _until(func(): return Net.code != "", 10.0)
 	_check("a public match can start with nobody else", Net.can_start())
 	Net.start_match()
-	await _until(func(): return Net.arena != null and Net.arena.fighters.any(func(f): return f.display_name == "random"), 20.0)
-	_check("a stranger joined the running match", Net.arena.fighters.size() == 2 and Net.arena.fighters[1].display_name == "random")
+	await _until(func(): return Net.arena != null and Net.arena.fighters.size() == 2, 20.0)
+	_check("a stranger joined the running match", Net.arena.fighters.size() == 2)
+	_check("typed names stay private", Net.arena.fighters.all(func(f): return Net.is_alias(f.display_name)))
 	await _wait(5.0)
 	Net.leave()
 	await _wait(1.5)
@@ -45,10 +46,10 @@ func _host() -> void:
 func _random() -> void:
 	Net.start_browsing()
 	await _until(func(): return Net.world.rooms.any(func(r): return r.playing), 20.0)
-	_check("the public room is listed", Net.world.rooms.size() == 1 and Net.world.rooms[0].name == "host" and Net.world.rooms[0].minutes == 0)
+	_check("the public room is listed", Net.world.rooms.size() == 1 and Net.is_alias(Net.world.rooms[0].name) and Net.world.rooms[0].minutes == 0)
 	if Net.world.rooms.is_empty():
 		return
-	Net.join_online(Net.world.rooms.pick_random().code)
+	Net.join_online(Net.world.rooms.pick_random().code, true)
 	await _until(func(): return Net.arena != null, 10.0)
 	await _wait(2.0)
 	_check("a random room can be played at once", Net.arena != null and Net.arena.time_left == INF and Net.arena.replica.snapshots_seen > 25)
@@ -68,7 +69,7 @@ func _playground(nth: int) -> void:
 		_check("without bots", Net.lineup.all(func(p): return p.peer != 0))
 	await _until(func(): return Net.arena.fighters.size() == 5, 14.0)
 	await _wait(1.5)
-	_check("all five are in it", Net.arena.fighters.size() == 5 and Net.lineup.all(func(p): return p.peer != 0))
+	_check("all five are in it", Net.arena.fighters.size() == 5 and Net.lineup.all(func(p): return p.peer != 0 and Net.is_alias(p.name)))
 	print("SEATS ", Net.arena.fighters.map(func(f): return f.display_name))
 	if role == "first":
 		await _wait(3.0)

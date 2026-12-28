@@ -90,15 +90,21 @@ func _show_choose() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 16)
 	col.add_child(top)
-	top.add_child(_label("Your name", Look.WAX, 26))
-	var who := LineEdit.new()
-	who.max_length = 12
-	who.placeholder_text = "Wanderer"
-	who.text = Config.player_name
-	who.accessibility_name = "Your name"
-	who.custom_minimum_size = Vector2(260, 68)
-	who.text_changed.connect(func(t): Config.player_name = t)
-	top.add_child(who)
+	if world:
+		var known := _label("Strangers see you as %s." % Net.alias, Look.WAX, 26)
+		known.custom_minimum_size.y = 68
+		known.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		top.add_child(known)
+	else:
+		top.add_child(_label("Your name", Look.WAX, 26))
+		var who := LineEdit.new()
+		who.max_length = 12
+		who.placeholder_text = "Wanderer"
+		who.text = Config.player_name
+		who.accessibility_name = "Your name"
+		who.custom_minimum_size = Vector2(260, 68)
+		who.text_changed.connect(func(t): Config.player_name = t)
+		top.add_child(who)
 	_note = _label("", Look.LIME, 26)
 	_note.size_flags_horizontal = SIZE_EXPAND_FILL
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -115,7 +121,11 @@ func _show_choose() -> void:
 	var near := _half(halves, "Same Wi-Fi", _button("Create room", func(): _open(Net.host())))
 	_list = VBoxContainer.new()
 	_list.add_theme_constant_override("separation", 8)
-	near.add_child(_list)
+	_list.size_flags_horizontal = SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	near.add_child(scroll)
+	scroll.add_child(_list)
 
 	var far := _half(halves, "Online", _button("Create online room", func(): _open(Net.host_online())))
 	far.add_child(_label("Got a room code from a friend?", Look.LIME, 24))
@@ -144,7 +154,7 @@ func _show_world(col: VBoxContainer) -> void:
 	_crowd = _wrapped("")
 	ground.add_child(_crowd)
 	var rooms := _half(halves, "Public rooms", _button("Create public room", func(): _open(Net.host_online(true))))
-	_random = _button("Join a random room", func(): _enter(Net.join_online(Net.world.rooms.pick_random().code)))
+	_random = _button("Join a random room", func(): _enter(Net.join_online(Net.world.rooms.pick_random().code, true)))
 	rooms.add_child(_random)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -174,7 +184,7 @@ func _fill_world() -> void:
 		_list.add_child(_wrapped("Couldn't load the rooms. Check your internet." if Net.world.has("failed") else "No public rooms right now. Create one and it shows up here for everyone."))
 	for r: Dictionary in Net.world.rooms:
 		var b := _button("%s, %d%s, %s%s" % [r.name, r.players, "" if r.max == Rules.UNLIMITED else " of %d" % r.max,
-			Rules.text("minutes", r.minutes).to_lower(), ", playing" if r.playing else ""], func(): _enter(Net.join_online(r.code)))
+			Rules.text("minutes", r.minutes).to_lower(), ", playing" if r.playing else ""], func(): _enter(Net.join_online(r.code, true)))
 		b.set_meta("code", r.code)
 		b.icon = Look.ICONS.person
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -257,6 +267,7 @@ func _fill_games() -> void:
 		b.icon = Look.ICONS.person
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_list.add_child(b)
+	(_list.get_parent() as Control).custom_minimum_size.y = clampf(shown.size() * 88.0 - 8.0, 80.0, 300.0)  # then it scrolls
 
 
 func _say(text: String) -> void:

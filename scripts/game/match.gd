@@ -102,7 +102,7 @@ func _build_ui() -> void:
 	touch.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hud = Hud.new()
 	hud.process_mode = Node.PROCESS_MODE_PAUSABLE
-	var pause := Button.new()
+	var pause := TapButton.new()
 	pause.theme = Look.theme()
 	pause.text = "II"
 	pause.accessibility_name = "Pause"
@@ -578,6 +578,6 @@ func _open_panel(heading: String) -> VBoxContainer:
 
 func _button(box: Control, text: String, action: Callable) -> Button:
 	var b := Look.button(text, action)
-	b.custom_minimum_size = Vector2(380, 60)
+	b.custom_minimum_size = Vector2(380, 80)
 	box.add_child(b)
 	return b

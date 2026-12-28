@@ -246,9 +246,9 @@ static func theme() -> Theme:
 
 
 static func button(label: String, action: Callable, icon_id := "", main := false) -> Button:
-	var b := Button.new()
+	var b := TapButton.new()
 	b.text = label
-	b.custom_minimum_size = Vector2(0, 66)
+	b.custom_minimum_size = Vector2(0, 80)
 	if icon_id != "":
 		b.icon = ICONS[icon_id]
 	if main:
