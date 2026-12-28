@@ -124,8 +124,13 @@ func weapon_id() -> String:
 	return slots[active].id if not slots.is_empty() else rules.weapon
 
 
+## The tip of the barrel as FighterArt draws it: from the hand, along the aim.
 func muzzle() -> Vector2:
-	return global_position + Vector2(0, LOW * 0.5 - 4.0 if crouching else -4.0) + intent.aim * 40.0
+	return hand() + intent.aim * float(Weapons.DEFS[weapon_id()].get("muzzle", 40.0))
+
+
+func hand() -> Vector2:
+	return global_position + Vector2(0, LOW * 0.5 - 4.0 if crouching else -4.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -178,6 +183,16 @@ func step_move(delta: float) -> void:
 	velocity.y = clampf(velocity.y, -MAX_RISE * rush, MAX_FALL * (0.35 if wet else 1.0))
 	move_and_slide()
 	grounded = is_on_floor()
+	_separate()
+
+
+## A soft nudge out of anyone we stand inside, so two fighters never share one spot. Walls still stop it.
+func _separate() -> void:
+	for f: Fighter in get_tree().get_nodes_in_group("fighters"):
+		var dx := position.x - f.position.x
+		var overlap := RADIUS * 2.0 - absf(dx)
+		if f != self and f.alive and overlap > 0.0 and absf(position.y - f.position.y) < HEIGHT:
+			move_and_collide(Vector2((signf(dx) if dx != 0.0 else signf(id - f.id)) * overlap * 0.1, 0.0))
 
 
 func _shove(by: Vector2) -> void:

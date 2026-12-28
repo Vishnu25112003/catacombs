@@ -28,18 +28,13 @@ func _physics_process(_delta: float) -> void:
 		i.reload = touch.held("reload")
 		i.bash = touch.held("bash")
 		return
-	i.move = Vector2(
-		float(_key(KEY_D) or _key(KEY_RIGHT)) - float(_key(KEY_A) or _key(KEY_LEFT)),
-		float(_key(KEY_S) or _key(KEY_DOWN)) - float(_key(KEY_W) or _key(KEY_UP) or _key(KEY_SPACE)))
+	i.move = Vector2(float(Config.key_held("right")) - float(Config.key_held("left")),
+		float(Config.key_held("down")) - float(Config.key_held("up")))
 	var gap := me.get_global_mouse_position() - (me.global_position + Vector2(0, -4))
 	if gap.length() > 8.0:
 		i.aim = gap.normalized()
-	i.fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	i.throw_pot = _key(KEY_G) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	i.swap = _key(KEY_Q)
-	i.reload = _key(KEY_R)
-	i.bash = _key(KEY_F)
-
-
-func _key(k: Key) -> bool:
-	return Input.is_physical_key_pressed(k)
+	i.fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Config.key_held("fire")
+	i.throw_pot = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Config.key_held("pot")
+	i.swap = Config.key_held("swap")
+	i.reload = Config.key_held("reload")
+	i.bash = Config.key_held("bash")

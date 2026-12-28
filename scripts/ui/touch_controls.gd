@@ -58,7 +58,7 @@ func radius(id: String) -> float:
 	return (REACH + 8.0 if id in STICKS else 42.0) * Config.controls[id].z
 
 
-## Centre of a control, always wholly on screen and clear of the panels at the top.
+## Centre of a control, always wholly on screen and clear of the pause button, which takes any touch in its corner.
 func place(id: String) -> Vector2:
 	var c: Vector3 = Config.controls[id]
 	return _fit(id, Vector2(c.x + (_insets.x if c.x >= 0.0 else size.x - _insets.y), size.y - c.y))
@@ -72,7 +72,10 @@ func put(id: String, at: Vector2) -> void:
 
 func _fit(id: String, at: Vector2) -> Vector2:
 	var r := radius(id)
-	return at.clamp(Vector2(_insets.x + r, 140.0 + r), Vector2(size.x - _insets.y - r, size.y - r).max(Vector2(_insets.x + r, 140.0 + r)))
+	at = at.clamp(Vector2(_insets.x + r, r), Vector2(size.x - _insets.y - r, size.y - r).max(Vector2(_insets.x + r, r)))
+	if at.x + r > size.x - _insets.y - PAUSE_CORNER.x and at.y - r < PAUSE_CORNER.y:
+		at.y = minf(PAUSE_CORNER.y + r, size.y - r)
+	return at
 
 
 ## The control under a point, judged by how deep inside it the point is.

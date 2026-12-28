@@ -8,7 +8,7 @@ func _ready() -> void:
 	var menu: Node = load("res://scenes/menu.tscn").instantiate()
 	add_child(menu)
 	await _snap(out + "/menu.png", 0.6)
-	for id in ["setup", "settings"]:
+	for id in ["setup", "settings", "keys"]:
 		menu.open(id)
 		await _snap(out + "/%s.png" % id, 0.4)
 	menu._read("Privacy", FileAccess.get_file_as_string(TextPage.PRIVACY))

@@ -12,7 +12,7 @@ enum Mode { OFF, HOST, GUEST }
 
 const PORT := 27431
 const FIND_PORT := 27432
-const VERSION := 11
+const VERSION := 12
 const MAX_PLAYERS := 64  # what "unlimited" means in practice; relay/worker.js allows one less, the guests
 const CROWD := 16        # above this, updates are sent less often
 ## Mobile data, VPN and virtual links: never search these for games.

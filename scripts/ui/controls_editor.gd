@@ -65,6 +65,7 @@ func _gui_input(event: InputEvent) -> void:
 			_show_picked()
 	elif event is InputEventMouseMotion and _grip != null:
 		_pad.put(_pad.picked, event.position - _grip)
+		_place_bar()
 
 
 func _resize(step: float) -> void:
@@ -79,8 +80,21 @@ func _reset() -> void:
 	_show_picked()
 
 
+## Controls may sit anywhere, so the bar moves to the bottom when one is under it at the top.
+func _place_bar() -> void:
+	var h := bar.get_combined_minimum_size().y + 20.0
+	var half := bar.get_combined_minimum_size().x * 0.5 + 20.0
+	var top := Config.CONTROLS.keys().any(func(id):
+		var at := _pad.place(id)
+		return at.y - _pad.radius(id) < h and absf(at.x - size.x * 0.5) < half + _pad.radius(id))
+	bar.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM if top else PRESET_CENTER_TOP, PRESET_MODE_MINSIZE)
+	bar.grow_horizontal = GROW_DIRECTION_BOTH
+	bar.grow_vertical = GROW_DIRECTION_BEGIN if top else GROW_DIRECTION_END
+
+
 func _show_picked() -> void:
 	var k: float = Config.controls[_pad.picked].z
 	_name.text = "Drag a control to move it.  %s: %d%%" % [NAMES[_pad.picked], roundi(k * 100.0)]
 	_smaller.disabled = k <= Config.CONTROL_SIZES.x + 0.01
 	_bigger.disabled = k >= Config.CONTROL_SIZES.y - 0.01
+	_place_bar.call_deferred()

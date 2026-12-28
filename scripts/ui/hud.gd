@@ -1,6 +1,6 @@
 class_name Hud
 extends Control
-## Your candle, breath and rounds on the left; clock in the middle; score right.
+## One board centred along the top: your candle, breath and rounds, then the clock, then the score.
 
 var player: Fighter
 var time_left := 0.0
@@ -10,6 +10,10 @@ var _feed: Array[Dictionary] = []
 var _t := 0.0
 var _end := {}  # who or what killed us last
 var shade: ShaderMaterial
+
+const YOU_W := 372.0
+const CLOCK_W := 184.0
+const GAP := 12.0
 
 
 func _ready() -> void:
@@ -63,9 +67,12 @@ func _describe() -> void:
 
 func _draw() -> void:
 	var inset := Config.side_insets(size)
-	_you(Vector2(18.0 + inset.x, 14.0))
-	_clock()
-	_score(size.x - inset.y - 104.0)
+	var score_w := _score_width()
+	var row := YOU_W + GAP + CLOCK_W + GAP + score_w
+	var left := inset.x + (size.x - inset.x - inset.y - row) * 0.5
+	_you(Vector2(left, 14.0))
+	_clock(left + YOU_W + GAP + CLOCK_W * 0.5)
+	_score(left + row - score_w, score_w)
 	for i in _feed.size():
 		_feed_row(_feed[i], size.x - inset.y - 24.0, 122.0 + i * 38.0)
 	if not player.alive:
@@ -98,7 +105,7 @@ func _death(mid: Vector2) -> void:
 
 ## Your candle burns down as you are hurt; breath, rounds and pots beside it.
 func _you(at: Vector2) -> void:
-	draw_style_box(Look.panel(), Rect2(at, Vector2(372, 126)))
+	draw_style_box(Look.panel(), Rect2(at, Vector2(YOU_W, 126)))
 	var life := player.health / Fighter.MAX_HEALTH
 	var foot := at + Vector2(52, 98)
 	Look.quad(self, Rect2(foot - Vector2(15, 60), Vector2(30, 60)), Color(0, 0, 0, 0.45), Color(0, 0, 0, 0.25))
@@ -141,12 +148,11 @@ func _gauge(r: Rect2, fill: float, tint: Color) -> void:
 		draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0, 0, 0, 0.35), 2.0)
 
 
-func _clock() -> void:
-	var mid := size.x * 0.5
+func _clock(mid: float) -> void:
 	for x in [-58.0, 58.0]:
 		for i in 3:
 			draw_arc(Vector2(mid + x, 1 + i * 8), 5.0, 0, TAU, 12, Color("7f9793"), 2.5)
-	draw_style_box(Look.panel(), Rect2(mid - 92, 14, 184, 74))
+	draw_style_box(Look.panel(), Rect2(mid - CLOCK_W * 0.5, 14, CLOCK_W, 74))
 	var tint := Look.WAX if time_left > 20.0 else Look.FLAME
 	Look.icon(self, "hourglass", Vector2(mid - 52, 47), 34.0, tint)
 	if time_left == INF:
@@ -157,9 +163,11 @@ func _clock() -> void:
 	Look.text(self, Vector2(mid + 20, 60), "%d:%02d" % [secs / 60, secs % 60], 40, tint, 0.5)
 
 
-func _score(right: float) -> void:
-	var wide := maxf(216.0, 100.0 + Look.TEXT.get_string_size(leader, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)
-	var left := right - wide
+func _score_width() -> float:
+	return maxf(216.0, 100.0 + Look.TEXT.get_string_size(leader, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x)
+
+
+func _score(left: float, wide: float) -> void:
 	draw_style_box(Look.panel(), Rect2(left, 14, wide, 92))
 	Look.icon(self, "skull", Vector2(left + 42, 55), 48.0, player.tint)
 	Look.text(self, Vector2(left + 76, 54), str(player.kills), 38, Look.WAX)

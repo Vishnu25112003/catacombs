@@ -9,6 +9,7 @@ var fails := 0
 
 func _ready() -> void:
 	_check_set()
+	await _check_keys()
 	Net.message = ""
 	# The longest text each screen can get.
 	Config.rules = Rules.clean({"minutes": 15, "gravity": 125, "boost": Rules.ENDLESS, "drops": 400, "weapon": "nailer", "special": "damage"})
@@ -21,7 +22,7 @@ func _ready() -> void:
 		add_child(vp)
 		var menu: Control = load("res://scenes/menu.tscn").instantiate()
 		vp.add_child(menu)
-		for id in ["home", "setup", "settings"]:
+		for id in ["home", "setup", "settings", "keys"]:
 			menu.open(id)
 			await _check(vp, menu._holder, "menu " + id)
 		menu._edit_controls()
@@ -90,6 +91,39 @@ func _ready() -> void:
 
 
 ## The rendered set must be rebuilt (art/build_art.py, room job) whenever the map's walls move.
+## Changing a key moves it from any action that had it; Esc never binds; reset brings all back.
+func _check_keys() -> void:
+	var menu: Control = load("res://scenes/menu.tscn").instantiate()
+	add_child(menu)
+	menu.open("keys")
+	await get_tree().process_frame
+	menu._listen("pot")
+	menu._input(_key(KEY_E))
+	var ok: bool = Config.keys.pot == [KEY_E] and menu._listening == "" and menu._key_buttons.pot.text == "E / Right mouse"
+	menu._listen("swap")
+	menu._input(_key(KEY_E))
+	ok = ok and Config.keys.swap == [KEY_E] and Config.keys.pot.is_empty()
+	menu._listen("reload")
+	menu._input(_key(KEY_ESCAPE))
+	ok = ok and Config.keys.reload == [KEY_R] and menu._listening == ""
+	menu._listen("bash")
+	menu.open("settings")
+	await get_tree().process_frame
+	ok = ok and menu._listening == ""
+	Config.keys = Config.KEYS.duplicate(true)
+	Config.save()
+	menu.free()
+	print("ok   " if ok else "FAIL ", "keys can be changed, taken over, cancelled and reset")
+	fails += int(not ok)
+
+
+func _key(k: Key) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.pressed = true
+	return e
+
+
 func _check_set() -> void:
 	var corners := {}
 	for i in MapArt.SET.get_surface_count():

@@ -24,6 +24,7 @@ and fonts are listed with their licences in `CREDITS.md`.
 
 Settings, and the pause menu during a match, have Touch controls: drag any stick or button to move it,
 and make it bigger or smaller.
+Settings also has Keyboard, to pick a new key for each action. The mouse buttons always fire and throw.
 
 ## Test
 
