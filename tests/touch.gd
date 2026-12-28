@@ -11,7 +11,9 @@ func _ready() -> void:
 	Config.rules = Rules.normal()
 	_check("music and jet loop", Sfx.MUSIC.values().all(func(s): return s.loop) and Sfx.JET.loop)
 	_check("sounds are short and small", Sfx._bank.values().all(func(b): return range(b.streams_count).all(func(i):
-		var s: AudioStreamWAV = b.get_stream(i)
+		var s: AudioStream = b.get_stream(i)
+		if s is AudioStreamOggVorbis:
+			return s.get_length() > 0.03 and s.get_length() < 3.0 and not s.loop
 		# Android crashed on a buffer above 60 kB, so they stay well below it.
 		return s.get_length() > 0.03 and s.get_length() < 3.0 and s.data.size() < 60000 and s.loop_mode == AudioStreamWAV.LOOP_DISABLED)))
 	Match.autoplay = false

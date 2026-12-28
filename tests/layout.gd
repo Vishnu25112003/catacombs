@@ -27,6 +27,15 @@ func _ready() -> void:
 		menu._edit_controls()
 		await _check(vp, menu._editor.bar, "controls")
 		menu._editor.finish()
+		menu.open("settings")
+		menu._read("Privacy", FileAccess.get_file_as_string(TextPage.PRIVACY))
+		_expect("the privacy policy has text", menu._reader.text.length() > 500)
+		await _check(vp, menu._reader, "privacy")
+		menu._back()
+		menu._read("Credits and licences", TextPage.licences())
+		_expect("the licences have text", ["SIL OPEN FONT LICENSE", "Godot Engine contributors", "CC BY 3.0"].all(func(t): return menu._reader.text.contains(t)))
+		await _check(vp, menu._reader, "licences")
+		menu._back()
 		menu.open("setup")
 		menu._edit_rules()
 		await _check(vp, menu._rules, "solo rules")
@@ -92,6 +101,11 @@ func _check_set() -> void:
 			missing += int(not corners.has(Vector2i(r.position)))
 	fails += int(missing > 0)
 	print("ok   the 3D set matches the map" if missing == 0 else "FAIL %d walls moved since the 3D set was rendered" % missing)
+
+
+func _expect(what: String, good: bool) -> void:
+	fails += int(not good)
+	print("ok   " if good else "FAIL ", what)
 
 
 func _check(vp: SubViewport, root: Control, what: String) -> void:

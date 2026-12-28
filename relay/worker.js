@@ -5,16 +5,22 @@
 //   /join/ABCDE   enters it. The guest is told "room ABCDE", then "id 123".
 //   /play?v=7     enters an open playground, or opens one if there is none: told as a guest or as a host.
 //                 not=ABCDE leaves one out.
+//   /privacy      the privacy policy, for the store pages.
 //   /rooms?v=7    lists the public rooms of that game version.
 //   A host makes its room public by sending the text "info {...}", again whenever that changes and every
 //   20 seconds; a room not heard of for STALE is no longer listed.
 //   Host frames start with the guest's id (uint32, little endian), both ways. Guest frames are bare.
 //   For several guests at once the host sends id 0, a count (uint8), their ids, then the message.
 import { DurableObject } from "cloudflare:workers";
+import privacy from "../legal/privacy.txt"; // the one the game shows
 
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0 O 1 I L
 const MAX_GUESTS = 63;
 const MAX_BYTES = 8192;
+
+const MAX_PER_SECOND = { guest: 120, host: 600 }; // frames; a full room of 64 stays well below
+// Public rooms are listed under a game-made name only. As ALIASES in scripts/autoload/net.gd.
+const ALIAS = /^(Tallow|Sconce|Wickett|Vesper|Ember|Taper|Cinder|Moth|Beacon|Lantern|Beeswax|Flicker) [1-9]\d$/;
 
 const STALE = 50000;
 const MAX_LISTED = 500;
@@ -27,8 +33,11 @@ export default {
     const lobby = env.LOBBY.get(env.LOBBY.idFromName("world"));
     const version = Number(url.searchParams.get("v")) || 0;
     if (url.pathname === "/rooms") return Response.json(await lobby.open(version), { headers: { "Cache-Control": "no-store" } });
+    if (url.pathname === "/privacy") return new Response(privacy, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Catacombs online rooms\n");
     const path = url.pathname;
+    const { success } = await env.DOORS.limit({ key: request.headers.get("CF-Connecting-IP") ?? "local" });
+    if (!success) return new Response("Too many tries. Wait a minute.", { status: 429 });
     const enter = (code, role) =>
       env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(new Request(`https://room/${role}/${code}`, request));
     if (path === "/host") {
@@ -97,6 +106,15 @@ export class Lobby extends DurableObject {
 }
 
 export class Room extends DurableObject {
+  rates = new Map(); // socket -> [second, frames in it]
+
+  tooFast(from, most) {
+    const now = Math.floor(Date.now() / 1000);
+    const [second, count] = this.rates.get(from) ?? [0, 0];
+    this.rates.set(from, second === now ? [now, count + 1] : [now, 1]);
+    return second === now && count >= most;
+  }
+
   open(tag) {
     return this.ctx.getWebSockets(tag).filter((s) => s.readyState === WebSocket.OPEN);
   }
@@ -112,7 +130,7 @@ export class Room extends DurableObject {
     if (typeof raw !== "object" || raw === null) return;
     const number = (n, top) => Math.min(Math.max(Math.trunc(Number(n)) || 0, 0), top);
     await this.lobby.update(code, {
-      v: number(raw.v, 1e6), name: String(raw.name ?? "").slice(0, 12), players: number(raw.players, 64), max: number(raw.max, 64),
+      v: number(raw.v, 1e6), name: ALIAS.test(raw.name) ? raw.name : "", players: number(raw.players, 64), max: number(raw.max, 64),
       minutes: number(raw.minutes, 1000), playing: !!raw.playing, playground: !!raw.playground, open: !!raw.open,
     });
   }
@@ -146,6 +164,7 @@ export class Room extends DurableObject {
 
   async webSocketMessage(from, data) {
     const id = from.deserializeAttachment();
+    if (this.tooFast(from, id ? MAX_PER_SECOND.guest : MAX_PER_SECOND.host)) return from.close(1008, "too fast");
     if (typeof data === "string") {
       // Only the host sends text: "-id" shows a guest out, "info {...}" lists the room for everyone.
       if (!id && data.startsWith("info ") && data.length < 400) await this.announce(this.ctx.getTags(from)[1].slice(1), data.slice(5));
@@ -174,6 +193,7 @@ export class Room extends DurableObject {
   }
 
   async webSocketClose(gone) {
+    this.rates.delete(gone);
     try { gone.close(); } catch {}
     const id = gone.deserializeAttachment();
     if (id) for (const s of this.open("host")) s.send(`-${id}`);

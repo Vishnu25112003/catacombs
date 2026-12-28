@@ -12,7 +12,7 @@ enum Mode { OFF, HOST, GUEST }
 
 const PORT := 27431
 const FIND_PORT := 27432
-const VERSION := 10
+const VERSION := 11
 const MAX_PLAYERS := 64  # what "unlimited" means in practice; relay/worker.js allows one less, the guests
 const CROWD := 16        # above this, updates are sent less often
 ## Mobile data, VPN and virtual links: never search these for games.
@@ -23,6 +23,10 @@ const LIST_EVERY := 8.0      # seconds between looks at the public rooms
 const ANNOUNCE_EVERY := 20.0  # relay/worker.js forgets a room after 50
 const PLAYGROUND := {"minutes": Rules.LIMITLESS, "players": 16}
 const TRIES := 4
+## Strangers see one of these and a number, never what someone typed. relay/worker.js has the same list.
+const ALIASES := ["Tallow", "Sconce", "Wickett", "Vesper", "Ember", "Taper", "Cinder", "Moth", "Beacon", "Lantern", "Beeswax", "Flicker"]
+const OLD_VERSION := "Your versions of Catacombs don't match. Install the same one on both phones."
+const FULL := "That game is full."
 const ASK := "CATACOMBS?"
 const ANSWER := "CATACOMBS!"
 
@@ -36,6 +40,8 @@ var games := {}          # address -> {name, players, open, seen}
 var message := ""
 var public := false      # our room is in the list everyone sees
 var playground := false
+var strangers := false   # we joined from the public list, so only ALIASES are shown
+var alias := "%s %d" % [ALIASES.pick_random(), randi_range(10, 99)]  # what strangers call us, until the game closes
 var world := {"rooms": [], "playground": 0}  # what the relay lists
 var code := ""           # of the online room we are in, or "" on Wi-Fi
 var relay := "wss://catacombs-rooms.catacombs-play.workers.dev"  # where relay/worker.js runs
@@ -113,15 +119,15 @@ func _become_host(chosen: Dictionary) -> void:
 	mode = Mode.HOST
 	message = ""
 	rules = Rules.clean(chosen)
-	roster = [{"peer": 1, "name": clean_name(Config.player_name)}]
+	roster = [{"peer": 1, "name": alias if public else clean_name(Config.player_name)}]
 
 
 ## The room is ready once roster_changed fires with a code.
 func host_online(for_everyone := false) -> bool:
 	if not _dial("/host"):
 		return false
-	_become_host(Config.rules)
 	public = for_everyone
+	_become_host(Config.rules)
 	return true
 
 
@@ -131,16 +137,17 @@ func play_now(avoid := "") -> bool:
 		return false
 	mode = Mode.GUEST  # until told otherwise
 	playground = true
+	strangers = true
 	return true
 
 
 func _open_playground() -> void:
-	_become_host(PLAYGROUND)
 	public = true
+	_become_host(PLAYGROUND)
 	start_match()
 
 
-func join_online(raw: String) -> bool:
+func join_online(raw: String, listed := false) -> bool:
 	var typed := raw.to_upper().replace(" ", "").replace("-", "")
 	if typed.length() != CODE_LENGTH or Array(typed.split("")).any(func(c): return not CODE_LETTERS.contains(c)):
 		message = "A room code has %d letters and numbers, like K7MPQ." % CODE_LENGTH
@@ -148,6 +155,7 @@ func join_online(raw: String) -> bool:
 	if not _dial("/join/" + typed):
 		return false
 	code = typed
+	strangers = listed
 	mode = Mode.GUEST
 	return true
 
@@ -199,6 +207,7 @@ func leave() -> void:
 	_again += 1
 	public = false
 	playground = false
+	strangers = false
 	if _responder:
 		_responder.close()
 		_responder = null
@@ -247,13 +256,30 @@ static func clean_name(raw: String) -> String:
 	return out if out.strip_edges() != "" else "Wanderer"
 
 
+static func is_alias(title: String) -> bool:
+	var parts := title.split(" ")
+	return parts.size() == 2 and parts[0] in ALIASES and parts[1].length() == 2 and parts[1].is_valid_int() and int(parts[1]) >= 10
+
+
+## A stranger's game could send anything as a name.
+func _shown(title: String) -> String:
+	return title if not strangers or is_alias(title) else "Wanderer"
+
+
+## Not the alias someone else in the room already has.
+func _free_alias(wanted: String) -> String:
+	while not is_alias(wanted) or roster.any(func(p): return p.name == wanted):
+		wanted = "%s %d" % [ALIASES.pick_random(), randi_range(10, 99)]
+	return wanted
+
+
 func _on_peer_connected(peer: int) -> void:
 	if hosting():
 		_strangers[peer] = 5.0
 
 
 func _on_connected() -> void:
-	_hello.rpc_id(1, VERSION, clean_name(Config.player_name))
+	_hello.rpc_id(1, VERSION, alias if strangers else clean_name(Config.player_name))
 
 
 func _on_peer_disconnected(peer: int) -> void:
@@ -273,15 +299,15 @@ func _hello(version: int, player_name: String) -> void:
 		return
 	var refusal := ""
 	if version != VERSION:
-		refusal = "Your versions of Catacombs don't match. Install the same one on both phones."
+		refusal = OLD_VERSION
 	elif roster.size() >= seats():
-		refusal = "That game is full."
+		refusal = FULL
 	if refusal != "":
 		_refused.rpc_id(peer, refusal)
 		_strangers[peer] = 0.5
 		return
 	_strangers.erase(peer)
-	var base := clean_name(player_name)
+	var base := _free_alias(player_name) if public else clean_name(player_name)
 	var unique := base
 	var n := 2
 	while roster.any(func(p): return p.name == unique):
@@ -324,12 +350,12 @@ func _place(slot: int, title: String, peer: int) -> void:
 @rpc("authority", "reliable")
 func _joined(slot: int, title: String, peer: int) -> void:
 	if playing and slot >= 0 and slot <= lineup.size() and slot < MAX_PLAYERS:
-		_place(slot, clean_name(title), peer)
+		_place(slot, _shown(clean_name(title)), peer)
 
 
 @rpc("authority", "reliable")
 func _refused(reason: String) -> void:
-	_drop.call_deferred(reason)
+	_drop.call_deferred(reason if reason in [OLD_VERSION, FULL] else "The host turned you away.")
 
 
 func _share_roster() -> void:
@@ -396,11 +422,11 @@ func _begin(list: Array, chosen: Dictionary) -> void:
 
 
 ## In a public room the host is a stranger, so what it sends is checked before use.
-static func _tidy(list: Array) -> Array:
+func _tidy(list: Array) -> Array:
 	var out := []
 	for p in list.slice(0, MAX_PLAYERS):
 		if p is Dictionary and p.get("peer") is int and p.get("name") is String:
-			out.append({"peer": p.peer, "name": p.name.left(20)})
+			out.append({"peer": p.peer, "name": _shown(p.name.left(20))})
 	return out
 
 
@@ -497,7 +523,8 @@ func _on_list(result: int, status: int, _headers: PackedStringArray, body: Packe
 		world = {"rooms": [], "playground": int(got.get("playground", 0))}
 		for r in got.rooms:
 			if r is Dictionary and str(r.get("code", "")).length() == CODE_LENGTH:
-				world.rooms.append({"code": str(r.code), "name": clean_name(str(r.get("name", ""))), "players": int(r.get("players", 1)),
+				var title := str(r.get("name", ""))
+				world.rooms.append({"code": str(r.code), "name": title if is_alias(title) else "Wanderer", "players": int(r.get("players", 1)),
 					"max": int(r.get("max", 0)), "minutes": int(r.get("minutes", 0)), "playing": bool(r.get("playing", false))})
 	world_changed.emit()
 

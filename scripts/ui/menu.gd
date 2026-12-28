@@ -6,6 +6,7 @@ var _holder: MarginContainer
 var _count: Label
 var _editor: ControlsEditor
 var _rules: RulesPage
+var _reader: TextPage
 
 
 func _ready() -> void:
@@ -59,6 +60,8 @@ func _back() -> void:
 		_editor.finish()
 	elif _rules:
 		_rules.finish()
+	elif _reader:
+		_reader.closed.emit()
 	elif page == "home":
 		get_tree().quit()
 	else:
@@ -90,7 +93,7 @@ func _home() -> Control:
 			Look.button("Play worldwide", _rooms.bind(true), "laurel"),
 			Look.button("Play with friends", _rooms.bind(false), "wifi"),
 			Look.button("Settings", open.bind("settings"), "cog")]:
-		b.custom_minimum_size = Vector2(430, 78)
+		b.custom_minimum_size = Vector2(430, 80)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 32)
 		b.add_theme_constant_override("icon_max_width", 44)
@@ -187,14 +190,24 @@ func _settings() -> Control:
 	var col: VBoxContainer = made[1]
 	var sound := _switch("Sound", "sound", Config.sound, func(on): Config.sound = on)
 	sound.toggled.connect(func(on): sound.icon = Look.ICONS["sound" if on else "mute"])
-	col.add_child(sound)
+	var sounds := HBoxContainer.new()
+	sounds.add_theme_constant_override("separation", 12)
+	col.add_child(sounds)
+	sounds.add_child(sound)
 	var music := _switch("Music", "sound", Config.music, func(on): Config.music = on)
 	music.toggled.connect(func(on): music.icon = Look.ICONS["sound" if on else "mute"])
-	col.add_child(music)
+	sounds.add_child(music)
+	for b: Button in [sound, music]:
+		b.custom_minimum_size.x = 270  # the same whether it says on or off
 	col.add_child(_switch("Screen movement", "swords", Config.shake, func(on): Config.shake = on))
 	col.add_child(Look.button("Touch controls", _edit_controls, "cog"))
-	var credit := Look.label("Icons by Lorc and Delapouite, game-icons.net, CC BY 3.0.\nStone textures by Poly Haven, CC0. Grenze typefaces by Omnibus-Type.", 21, Look.LIME)
-	col.add_child(credit)
+	var papers := HBoxContainer.new()
+	papers.add_theme_constant_override("separation", 12)
+	col.add_child(papers)
+	papers.add_child(Look.button("Privacy", func(): _read("Privacy", FileAccess.get_file_as_string(TextPage.PRIVACY))))
+	papers.add_child(Look.button("Credits and licences", func(): _read("Credits and licences", TextPage.licences())))
+	for b: Button in papers.get_children():
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
 	col.add_child(Look.button("Back", _back))
 	sound.grab_focus.call_deferred()
 	return made[0]
@@ -209,6 +222,22 @@ func _edit_controls() -> void:
 		_holder.show()
 		open("settings"))
 	add_child(_editor)
+
+
+func _read(title: String, text: String) -> void:
+	_holder.hide()
+	var wall := CryptBackdrop.new()  # hides the candle figure
+	add_child(wall)
+	_reader = TextPage.new()
+	_reader.title = title
+	_reader.text = text
+	_reader.closed.connect(func():
+		_reader.queue_free()
+		wall.queue_free()
+		_reader = null
+		_holder.show()
+		open("settings"))
+	add_child(_reader)
 
 
 func _switch(title: String, icon_id: String, on: bool, changed: Callable) -> Button:

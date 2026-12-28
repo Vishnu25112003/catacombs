@@ -3,3 +3,4 @@ build/
 .wrangler/
 *.keystore
 export_credentials.cfg
+android/

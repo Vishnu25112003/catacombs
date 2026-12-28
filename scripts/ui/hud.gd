@@ -42,11 +42,23 @@ func _process(delta: float) -> void:
 		if player.alive and player.health < 30.0:
 			hurt = maxf(hurt, 0.35)
 		shade.set_shader_parameter("hurt", hurt)
+	_describe()
 	for i in range(_feed.size() - 1, -1, -1):
 		_feed[i].left -= delta
 		if _feed[i].left <= 0.0:
 			_feed.remove_at(i)
 	queue_redraw()
+
+
+## Everything here is drawn, so this is all a screen reader gets.
+func _describe() -> void:
+	var words := "Out for a moment"
+	if player.alive and not player.slots.is_empty():
+		var slot := player.slots[player.active]
+		words = "Health %d. %s, %d rounds. %d firepots" % [ceili(player.health), Weapons.DEFS[slot.id].name, slot.mag, player.pots]
+	words += ". %d kills. %s" % [player.kills, leader]
+	if accessibility_name != words:
+		accessibility_name = words
 
 
 func _draw() -> void:
@@ -66,7 +78,7 @@ func _death(mid: Vector2) -> void:
 	var own: bool = _end.get("own", false)
 	var title := "Snuffed out"
 	if own:
-		title = "You killed yourself"
+		title = "Your own flame got you"
 	elif not _end.is_empty():
 		title = "Killed by %s" % _end.by
 	var wide := maxf(560.0, 190.0 + Look.TITLE.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 54).x)

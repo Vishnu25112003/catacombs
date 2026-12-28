@@ -1,0 +1,22 @@
+Catacombs privacy policy
+Last changed: 28 December 2026
+
+Catacombs has no accounts, no ads and no analytics. We do not sell data.
+
+What stays on your device
+Your settings, your touch controls and the name you type are saved on your device. Removing the game removes them.
+
+Playing with friends
+The name you type is shown to the people in your room. On the same Wi-Fi, your devices talk to each other directly and see each other's network address. That traffic is not encrypted, so don't use your full name.
+
+Playing worldwide
+Strangers never see the name you type. The game picks a name like "Tallow 27" for you.
+
+The online server
+Online matches pass through our server, which runs on Cloudflare. Cloudflare receives your IP address to make the connection and to stop misuse. While a public room is open, the server keeps its code, its game-made name and its number of players. It does not store matches. The connection is encrypted.
+
+Children
+The game is not made for children under 13.
+
+Your choices
+Play against bots needs no internet and sends nothing. To ask about your data, or to have it deleted, use the contact address on the game's store page.
