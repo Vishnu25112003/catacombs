@@ -49,6 +49,8 @@ var view_offset := Vector2.ZERO
 ## Pushes since HostSync last noted our state.
 var shoved := Vector2.ZERO
 var intent := Intent.new()
+## The zoom level of our own player: higher shows more of the map. It changes only what this screen shows.
+var zoom := 1
 var rules := Rules.normal()
 
 var health := MAX_HEALTH
@@ -302,6 +304,37 @@ func in_reach() -> Fighter:
 			best_d = gap_to(f)
 			best = f
 	return best
+
+
+## Where to aim to hit someone, if they keep going the way they are.
+func lead(f: Fighter) -> Vector2:
+	var speed: float = Weapons.DEFS[weapon_id()].speed
+	return f.position + f.velocity * (f.position.distance_to(hand()) / speed)
+
+
+## The living fighter nearest to our aim, within `cone` radians of it, in reach of the gun and in plain sight.
+func in_sights(cone: float) -> Fighter:
+	var d: Dictionary = Weapons.DEFS[weapon_id()]
+	var best: Fighter = null
+	for f: Fighter in get_tree().get_nodes_in_group("fighters"):
+		if f == self or not f.alive or f.position.distance_to(hand()) > d.speed * d.ttl:
+			continue
+		var off := minf(absf((f.position - hand()).angle_to(intent.aim)), absf((lead(f) - hand()).angle_to(intent.aim)))
+		if off < cone and get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(hand(), f.position, 1)).is_empty():
+			cone = off
+			best = f
+	return best
+
+
+## Where everyone alive is on the screen, names included, for whatever is drawn over them.
+static func on_screen(tree: SceneTree) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for f: Fighter in tree.get_nodes_in_group("fighters"):
+		if f.alive:
+			var at := f.get_global_transform_with_canvas()
+			var k := at.get_scale().x
+			out.append(Rect2(at.origin + Vector2(-24, -100) * k, Vector2(48, 133) * k))
+	return out
 
 
 func take_damage(amount: float, from: Fighter, weapon: String, push := Vector2.ZERO) -> void:

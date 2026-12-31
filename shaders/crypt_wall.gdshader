@@ -11,7 +11,7 @@ void fragment() {
 	// Near parts slide against far ones; the picture's own edges stay put.
 	vec2 rim = smoothstep(vec2(0.0), vec2(0.05), min(UV, 1.0 - UV));
 	vec2 from = UV;
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 2; i++) {
 		from = UV + sway * rim * (texture(depth, from).r - 0.5);
 	}
 	vec3 c = texture(TEXTURE, from).rgb;

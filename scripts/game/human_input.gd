@@ -4,10 +4,15 @@ extends Node
 
 var me: Fighter
 var touch: TouchControls
+var _gun := ""
+var _zoom_held := false
 
 
 func _physics_process(_delta: float) -> void:
 	var i := me.intent
+	if me.weapon_id() != _gun or not me.alive:
+		me.zoom = 1
+		_gun = me.weapon_id()
 	if touch.locked:
 		i.move = Vector2.ZERO
 		i.fire = false
@@ -16,10 +21,14 @@ func _physics_process(_delta: float) -> void:
 		i.reload = false
 		i.bash = false
 		return
+	var zoom := touch.held("zoom") if touch.in_use else Config.key_held("zoom")
+	if zoom and not _zoom_held and me.alive:
+		me.zoom = me.zoom + 1 if me.zoom < Weapons.DEFS[_gun].zoom else 1
+	_zoom_held = zoom
 	if touch.in_use:
 		i.move = touch.move
 		if touch.aim.length() > 0.2:
-			i.aim = touch.aim.normalized()
+			i.aim = _helped(touch.aim.normalized())
 		elif absf(touch.move.x) > 0.3:
 			i.aim = Vector2(signf(touch.move.x), 0.0)
 		i.fire = touch.firing()
@@ -38,3 +47,14 @@ func _physics_process(_delta: float) -> void:
 	i.swap = Config.key_held("swap")
 	i.reload = Config.key_held("reload")
 	i.bash = Config.key_held("bash")
+
+
+## A thumb is coarse: an aim close to someone is drawn most of the way onto them. Not for shots that arc.
+func _helped(want: Vector2) -> Vector2:
+	if not Config.aim_help or Weapons.DEFS[_gun].has("gravity"):
+		return want
+	var was := me.intent.aim
+	me.intent.aim = want
+	var who := me.in_sights(0.12)
+	me.intent.aim = was
+	return want.slerp((me.lead(who) - me.hand()).normalized(), 0.7) if who else want

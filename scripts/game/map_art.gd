@@ -21,6 +21,9 @@ var _camera := Camera3D.new()
 
 func _ready() -> void:
 	physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF
+	# With smoothed 3D edges, PowerVR phones never clear the last frame, so everything drawn piles up.
+	if RenderingServer.get_video_adapter_name().contains("PowerVR"):
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	var room := MeshInstance3D.new()
 	room.mesh = SET
 	for i in SET.get_surface_count():
@@ -40,24 +43,42 @@ func _ready() -> void:
 
 
 func _add_lamps() -> void:
-	var square := QuadMesh.new()
-	square.size = Vector2(400, 400)
+	# Only as far out as the glow can be seen: its last stretch and a square's corners would cost and show nothing.
+	var disc := PackedVector3Array()
+	for i in 24:
+		for p in [Vector2.ZERO, Vector2.from_angle(TAU * i / 24.0), Vector2.from_angle(TAU * (i + 1) / 24.0)]:
+			disc.append(Vector3(p.x, p.y, 0.0) * 175.0)
+	var parts := []
+	parts.resize(Mesh.ARRAY_MAX)
+	parts[Mesh.ARRAY_VERTEX] = disc
+	var glow := ArrayMesh.new()
+	glow.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, parts)
+	_at_lamps(glow, preload("res://shaders/lamp.gdshader"))
+	var flame := QuadMesh.new()
+	flame.size = Vector2(14.4, 24.0)
+	flame.center_offset = Vector3(0.0, 10.4, 0.0)
+	var fire := _at_lamps(flame, preload("res://shaders/lamp_fire.gdshader"))
+	fire.set_shader_parameter("body", Look.FLAME_BODY)
+	fire.set_shader_parameter("core", Look.FLAME_CORE)
+
+
+## One of these at every lamp.
+func _at_lamps(mesh: Mesh, shader: Shader) -> ShaderMaterial:
 	var lamps := MultiMesh.new()
 	lamps.transform_format = MultiMesh.TRANSFORM_3D
-	lamps.mesh = square
+	lamps.mesh = mesh
 	lamps.instance_count = CryptMap.LAMPS.size()
 	for i in CryptMap.LAMPS.size():
 		var p := CryptMap.LAMPS[i]
 		lamps.set_instance_transform(i, Transform3D(Basis(), Vector3(p.x, 8.0 - p.y, LAMP_Z)))
-	var fire := ShaderMaterial.new()
-	fire.shader = preload("res://shaders/lamp.gdshader")
-	fire.set_shader_parameter("body", Look.FLAME_BODY)
-	fire.set_shader_parameter("core", Look.FLAME_CORE)
-	fire.render_priority = 1
+	var paint := ShaderMaterial.new()
+	paint.shader = shader
+	paint.render_priority = 1
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = lamps
-	node.material_override = fire
+	node.material_override = paint
 	add_child(node)
+	return paint
 
 
 func _add_water() -> void:
@@ -79,7 +100,9 @@ func _follow() -> void:
 		return
 	var view := get_viewport().get_canvas_transform().affine_inverse() * get_viewport().get_visible_rect()
 	var mid := view.get_center()
-	var lift := view.size.y * 0.5 + RISE
+	var wide := Match.ZOOM / get_viewport().get_canvas_transform().get_scale().x  # stand further back when zoomed out, or the floors would tilt up
+	var eye := EYE * wide
+	var lift := view.size.y * 0.5 + RISE * wide
 	var k := NEAR / EYE
-	RenderingServer.camera_set_frustum(_camera.get_camera_rid(), view.size.y * k, Vector2(0, -lift * k), NEAR, FAR)
-	RenderingServer.camera_set_transform(_camera.get_camera_rid(), Transform3D(Basis(), Vector3(mid.x, lift - mid.y, EYE)))
+	RenderingServer.camera_set_frustum(_camera.get_camera_rid(), view.size.y * k, Vector2(0, -lift * k), NEAR * wide, eye + FAR - EYE)
+	RenderingServer.camera_set_transform(_camera.get_camera_rid(), Transform3D(Basis(), Vector3(mid.x, lift - mid.y, eye)))

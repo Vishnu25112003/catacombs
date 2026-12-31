@@ -85,6 +85,24 @@ func _ready() -> void:
 	await _ticks(3)
 	_check("the bell button swings the snuffer", me.since_bash < 0.2)
 	_finger(6, Vector2.ZERO, false)
+	_finger(6, pad.place("zoom"), true)
+	await _ticks(2)
+	_check("the zoom button zooms once for each tap", me.zoom == 2)
+	for want in [3, 4, 1]:
+		_finger(6, Vector2.ZERO, false)
+		await _ticks(2)
+		_finger(6, pad.place("zoom"), true)
+		await _ticks(2)
+		_check("then %dx" % want, me.zoom == want)
+	_finger(6, Vector2.ZERO, false)
+	me.zoom = 3
+	me.slots.append(me._fresh("taper"))
+	me.active = 1
+	await _ticks(2)
+	_check("changing guns ends the zoom", me.zoom == 1)
+	me.slots.remove_at(1)
+	me.active = 0
+	await _help(me)
 	Config.controls.pot = Vector3(400, 300, 1.4)
 	_finger(6, Vector2(400 + 50, pad.size.y - 300), true)
 	_check("a moved, larger button answers in its new place", pad.held("pot"))
@@ -95,6 +113,31 @@ func _ready() -> void:
 	_check("controls reach the very top", is_equal_approx(pad.place("pot").y, pad.radius("pot")))
 	pad.put("pot", Vector2(pad.size.x, 0))
 	_check("but stay clear of the pause button", pad.place("pot").y - pad.radius("pot") >= TouchControls.PAUSE_CORNER.y - 0.1)
+	Config.controls = Config.CONTROLS.duplicate()
+	Config.controls.reload = Config.CONTROLS.zoom  # an older layout with something in zoom's place
+	pad._find_room("zoom")
+	_check("an older layout gets the zoom button in a free place", Config.CONTROLS.keys().all(func(id): return id == "zoom" \
+		or pad.place("zoom").distance_to(pad.place(id)) >= pad.radius("zoom") + pad.radius(id)))
+	Config.controls = Config.CONTROLS.duplicate()
+	var free_spot := Rect2(pad.size.x - 354.0, 122.0, 330.0, 152.0)
+	_check("the kill list is clear of the usual buttons", Config.CONTROLS.keys().all(func(id): return not free_spot.intersects(Rect2(pad.place(id), Vector2.ZERO).grow(pad.radius(id)))))
+	_check("and stays at the top right", m.hud._feed_spot() == Vector2(pad.size.x - 24.0, 122.0))
+	var was := m.hud.leader
+	for who in ["You lead", "LongestName12 leads with 100"]:
+		m.hud.leader = who
+		var row := m.hud._places()
+		_check("clock, health, kills from left to right with \"%s\"" % who, row[1].position.x >= 0.0 and row[1].end.x < row[0].position.x \
+			and row[0].end.x < row[2].position.x and row[2].end.x < pad.size.x - 90.0)
+		if who == "You lead":
+			_check("health is in the middle", is_equal_approx(row[0].get_center().x, pad.size.x * 0.5))
+	m.hud.leader = was
+	pad.put("swap", Vector2(pad.size.x - 80.0, 200.0))
+	_check("until a button is moved there", m.hud._feed_spot() == Vector2(24.0, 122.0))
+	Config.controls.swap.z = 1.7
+	pad.put("bash", Vector2(330, 190))
+	var at := m.hud._feed_spot()
+	var list := Rect2(at - Vector2(330.0 if at.x > pad.size.x * 0.5 else 0.0, 0.0), Vector2(330, 152))
+	_check("with buttons in both corners it finds another place", at.y > 122.0 and Rect2(Vector2.ZERO, pad.size).encloses(list) and Config.CONTROLS.keys().all(func(id): return not list.intersects(Rect2(pad.place(id), Vector2.ZERO).grow(pad.radius(id)))))
 	Config.controls = Config.CONTROLS.duplicate()
 	m._pause()
 	_check("pause stops play and lifts fingers", get_tree().paused and m.touch.move == Vector2.ZERO)
@@ -123,6 +166,32 @@ func _ready() -> void:
 	m._resume()
 	_check("resume restarts play", not get_tree().paused)
 	get_tree().quit(1 if failed else 0)
+
+
+## Aim help pulls a near miss onto someone, and only when it is on. Controls thin out over a fighter.
+func _help(me: Fighter) -> void:
+	var other := m.fighters[1]
+	other.respawn(me.position + Vector2(300, 0))
+	await _ticks(2)
+	var at := m.touch.place("aim")
+	var off := {}
+	for on in [true, false]:
+		Config.aim_help = on
+		_finger(7, at, true)
+		_drag(7, at + Vector2(40, 0).rotated(-0.1))
+		await _ticks(3)
+		off[on] = absf((other.position - me.hand()).angle_to(me.intent.aim))
+		_finger(7, Vector2.ZERO, false)
+	Config.aim_help = true
+	_check("aim help brings a near miss closer (%.3f, then %.3f)" % [off[false], off[true]], off[true] < off[false] * 0.5)
+	await _ticks(70)  # the camera has come to rest
+	var saved: Vector3 = Config.controls.reload
+	m.touch.put("reload", other.get_global_transform_with_canvas().origin)
+	await get_tree().create_timer(0.4).timeout
+	_check("a button over a fighter turns see-through", m.touch._faces.reload.modulate.a < 0.4 and m.touch._faces.move.modulate.a > 0.7)
+	Config.controls.reload = saved
+	other.position = Vector2(3300, 1500)
+	await _ticks(2)
 
 
 func _check(what: String, good: bool) -> void:

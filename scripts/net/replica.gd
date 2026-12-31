@@ -18,6 +18,9 @@ var _snaps: Array[Dictionary] = []
 var _fresh := false
 var _clock := -1.0
 var _guessed := false
+var quiet := 0.0  # seconds since the last update
+var _awake := 0.0  # when we last ran
+var _slept := false  # the phone stopped us, for a call say, and we have not heard from the host since
 var _late: Array[int] = []  # our tick minus the host's, for the last few seconds of updates
 
 
@@ -34,6 +37,8 @@ func receive(b: PackedByteArray) -> void:
 	if _late.size() > 150:
 		_late.pop_front()
 	snapshots_seen += 1
+	quiet = 0.0
+	_slept = false
 	_fresh = true
 
 
@@ -47,6 +52,13 @@ func forget() -> void:
 func _physics_process(delta: float) -> void:
 	if arena.over or not Net.online():
 		return
+	quiet += delta
+	var now := Time.get_unix_time_from_system()
+	_slept = _slept or (_awake > 0.0 and now - _awake > 5.0)
+	_awake = now
+	# After a stop the host may have given up on us; do not sit out the whole wait to find out.
+	if snapshots_seen > 0 and quiet > (3.0 if _slept else Net.PATIENCE_MS / 1000.0):
+		return Net.lost()
 	var mine := Wire.pack_intent(me.intent)
 	me.view_offset *= 0.85
 	var news := _fresh
@@ -69,9 +81,10 @@ func _physics_process(delta: float) -> void:
 func _send() -> void:
 	var recent := _pending.slice(-mini(4, Net.input_gap() + 2))
 	var b := PackedByteArray()
-	b.resize(5)
+	b.resize(9)
 	b.encode_u32(0, _seq)
 	b[4] = recent.size()
+	b.encode_u32(5, maxi(0, int(_clock)))  # the moment we see the others in, for the host to judge our shots by
 	for p in recent:
 		b.append_array(p[1])
 	Net.guest_input.rpc_id(1, b)

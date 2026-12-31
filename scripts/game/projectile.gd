@@ -14,42 +14,80 @@ var fall := 0.0
 var def := {}
 ## False on guests: draws the shot but never hurts anyone.
 var live := true
+## A guest aims at others as they were this many ticks ago, so the host tests its shots against that.
+var lag := 0
+var past: HostSync
+## It leaves the gun where this screen shows it, then eases onto its true path.
+var view_offset := Vector2.ZERO
+var _at := Vector2.ZERO
 
 
-func setup(p_weapon: String, p_shooter: Fighter, at: Vector2, dir: Vector2) -> void:
+func setup(p_weapon: String, p_shooter: Fighter, at: Vector2, dir: Vector2, shift := Vector2.ZERO) -> void:
 	weapon = p_weapon
 	shooter = p_shooter
 	def = Weapons.get_def(weapon)
 	fall = def.get("gravity", 0.0) * shooter.rules.gravity / 100.0
-	position = at
+	_at = at
+	view_offset = shift
+	position = at + shift
 	velocity = dir * float(def.speed)
 	bounces = def.get("bounces", 0)
 
 
 func _physics_process(delta: float) -> void:
 	age += delta
+	view_offset *= 0.7
 	if age >= def.ttl:
-		_finish(position, null)
+		_finish(_at, null)
 		return
 	velocity.y += fall * delta
-	var to := position + velocity * delta
-	var q := PhysicsRayQueryParameters2D.create(position, to, 3)
-	q.hit_from_inside = true
-	if is_instance_valid(shooter):
-		q.exclude = [shooter.get_rid()]
-	var hit := get_world_2d().direct_space_state.intersect_ray(q)
+	var to := _at + velocity * delta
+	var hit := _sweep(to)
 	if hit.is_empty():
-		position = to
+		_at = to
 	elif hit.collider is Fighter:
 		_finish(hit.position, hit.collider)
 	elif bounces > 0 and hit.normal != Vector2.ZERO:
 		bounces -= 1
-		position = hit.position + hit.normal * 3.0
+		_at = hit.position + hit.normal * 3.0
 		velocity = velocity.bounce(hit.normal) * 0.55
-		Sfx.play_at("clink", position)
+		Sfx.play_at("clink", _at)
 	else:
 		_finish(hit.position, null)
+	position = _at + view_offset
 	queue_redraw()
+
+
+## The first thing on the way to `to`: walls as they are, fighters as the shooter saw them.
+func _sweep(to: Vector2) -> Dictionary:
+	var space := get_world_2d().direct_space_state
+	var q := PhysicsRayQueryParameters2D.create(_at, to, 3 if lag == 0 else 1)
+	q.hit_from_inside = true
+	var own: Array[RID] = []
+	if is_instance_valid(shooter):
+		own.append(shooter.get_rid())
+	q.exclude = own
+	var hit := space.intersect_ray(q)
+	if lag == 0:
+		return hit
+	q.collision_mask = 2
+	for f: Fighter in get_tree().get_nodes_in_group("fighters"):
+		var was := past.was(f, lag)
+		if f == shooter or not f.alive or Geometry2D.get_closest_point_to_segment(was, _at, to).distance_to(was) > Fighter.HEIGHT:
+			continue
+		var moved := was - f.position
+		q.from = _at - moved
+		q.to = to - moved
+		q.exclude = own
+		var h := space.intersect_ray(q)
+		while not h.is_empty() and h.collider != f:  # someone else stands there now
+			q.exclude = q.exclude + [h.rid]
+			h = space.intersect_ray(q)
+		if not h.is_empty():
+			h.position += moved
+			if hit.is_empty() or _at.distance_to(h.position) < _at.distance_to(hit.position):
+				hit = h
+	return hit
 
 
 func _finish(at: Vector2, target: Fighter) -> void:

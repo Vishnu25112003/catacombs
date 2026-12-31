@@ -115,13 +115,11 @@ func _build_ui() -> void:
 	pause.offset_top = 14
 	pause.offset_bottom = 88
 	pause.pressed.connect(_pause)
-	var shade := ColorRect.new()
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shade.material = ShaderMaterial.new()
-	shade.material.shader = preload("res://shaders/vignette.gdshader")
+	var shade := Vignette.new()
 	_ui.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.shade = shade.material
+	hud.touch = touch
 	_ui.add_child(touch)
 	_ui.add_child(hud)
 	_ui.add_child(pause)
@@ -246,9 +244,11 @@ func _physics_process(delta: float) -> void:
 	if over:
 		return
 	time_left -= delta
+	var reach := _reach()
 	if me.alive:
-		var goal := me.position + me.view_offset + me.intent.aim * 110.0
+		var goal := me.position + me.view_offset + me.intent.aim * 110.0 * reach
 		_camera.position = _camera.position.lerp(goal, 1.0 - exp(-7.0 * delta))
+	_camera.zoom = _camera.zoom.lerp(Vector2.ONE * ZOOM / reach, 1.0 - exp(-10.0 * delta))
 	for f: Fighter in _waiting.keys():
 		_waiting[f] = maxf(0.0, _waiting[f] - delta)
 		if _waiting[f] <= 0.0 and not _guest:
@@ -259,6 +259,12 @@ func _physics_process(delta: float) -> void:
 		_finish()
 
 
+## How much more of the map a zoomed view shows. The last of the seven levels fits the whole map, and the others are even steps to it.
+func _reach() -> float:
+	var whole := CryptMap.SIZE * ZOOM / get_viewport_rect().size
+	return lerpf(1.0, maxf(1.0, minf(whole.x, whole.y)), (me.zoom - 1) / 6.0)
+
+
 func _process(_delta: float) -> void:
 	var s := fx.shake * fx.shake * 16.0 if Config.shake else 0.0
 	_camera.offset = Vector2(randf_range(-s, s), randf_range(-s, s))
@@ -267,6 +273,9 @@ func _process(_delta: float) -> void:
 	var top := ranking()[0]
 	if Net.online() and fighters.all(func(f): return f == me or f.gone):
 		hud.leader = "Waiting for players"
+		return
+	if replica and replica.quiet > 2.0:
+		hud.leader = "Waiting for the host"
 		return
 	hud.leader = "You lead" if top == me else "%s leads with %d" % [top.display_name, top.kills]
 
@@ -313,10 +322,7 @@ func show_bash(slot: int) -> void:
 
 
 func _fire(f: Fighter, weapon: String, origin: Vector2, angles: PackedFloat32Array) -> void:
-	# If the muzzle pokes through a wall, start from the body instead.
-	var q := PhysicsRayQueryParameters2D.create(f.global_position, origin, 1)
-	if not get_world_2d().direct_space_state.intersect_ray(q).is_empty():
-		origin = f.global_position
+	origin = _clear(f.position, origin)
 	if Weapons.get_def(weapon).has("splash"):
 		_lob_id += 1
 		show_shot(f.id, weapon, origin, angles, _lob_id, true)
@@ -328,14 +334,27 @@ func _fire(f: Fighter, weapon: String, origin: Vector2, angles: PackedFloat32Arr
 			Net.shot.rpc(f.id, weapon, origin, angles)
 
 
+## The gun's tip, or where the gun meets a wall, so nobody shoots through one.
+func _clear(body: Vector2, tip: Vector2) -> Vector2:
+	var hit := get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(body, tip, 1))
+	return tip if hit.is_empty() else hit.position.move_toward(body, 3.0)
+
+
 ## The show_* functions run on every device. Only the host's shots are live.
 func show_shot(slot: int, weapon: String, origin: Vector2, angles: PackedFloat32Array, id: int, live: bool) -> void:
 	var f := fighters[slot]
 	var d := Weapons.get_def(weapon)
+	# Over a network this screen shows the shooter a little before or after the moment of the shot.
+	var shift := _clear(f.position + f.view_offset, f.muzzle() + f.view_offset) - origin
+	if shift.length() > 140.0:  # they respawned since
+		shift = Vector2.ZERO
 	for a in angles:
 		var p := Projectile.new()
 		p.live = live
-		p.setup(weapon, f, origin, Vector2.from_angle(a))
+		p.setup(weapon, f, origin, Vector2.from_angle(a), shift)
+		if live and host_sync and not d.has("splash"):
+			p.past = host_sync
+			p.lag = host_sync.lag_of(f)
 		p.struck.connect(func(at, on_fighter):
 			fx.spray(at, 7 if on_fighter else 4, 240.0, Look.WAX if on_fighter else Look.LIME, 0.3, 4.0)
 			if not on_fighter and weapon != "bellows":
@@ -350,7 +369,7 @@ func show_shot(slot: int, weapon: String, origin: Vector2, angles: PackedFloat32
 	f.since_shot = 0.0
 	Sfx.play_at(d.sound, origin)
 	if weapon != "bellows" and weapon != "pot":
-		fx.spray(origin, 4, 190.0, Look.FLAME, 0.15, 4.0, 0.0)
+		fx.spray(origin + shift, 4, 190.0, Look.FLAME, 0.15, 4.0, 0.0)
 	if f == me and d.get("kick", 0.0) > 150.0:
 		fx.shake = maxf(fx.shake, 0.45)
 
