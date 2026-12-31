@@ -58,6 +58,7 @@ func _ready() -> void:
 	Config.rules = Rules.clean({"special": "reload"})
 	me = await _open()
 	await _overlap(me)
+	await _guns(me)
 	await _crouch(me)
 	await _pots(me)
 	await _bash(me)
@@ -97,9 +98,72 @@ func _ready() -> void:
 	_check("a long match uses its empty places again", Net._slot_for("New") == 1)
 	m.seat(1, "New", 79)
 	_check("starting from nothing", lost.alive and lost.kills == 0 and lost.display_name == "New")
+	await _looking_back(lost)
 	Net.mode = Net.Mode.OFF
 	print("rules: %d failed" % fails)
 	get_tree().quit(1 if fails else 0)
+
+
+## A guest sees others late: its shots count against where they were on its screen, but only up to a limit.
+func _looking_back(guest: Fighter) -> void:
+	var target := m.me
+	target.disable_mode = CollisionObject2D.DISABLE_MODE_KEEP_ACTIVE
+	target.process_mode = Node.PROCESS_MODE_DISABLED
+	target.shield = 0.0
+	guest.respawn(OPEN)
+	await _ticks(70)  # landed
+	var spot := guest.position + Vector2(200, 0)
+	var g: Dictionary = m.host_sync.guests[79]
+	var shoot := func(lag: int) -> bool:
+		target.position = spot
+		target.health = 100.0
+		await _ticks(HostSync.MAX_LAG + 2)
+		g.shown = m.host_sync._tick - g.ack - lag
+		target.position = spot + Vector2(0, -140)  # gone, as far as the host knows
+		m._fire(guest, "nailer", guest.muzzle(), PackedFloat32Array([0.0]))
+		await _ticks(12)
+		return target.health < 100.0
+	_check("a guest hits what it saw", await shoot.call(11))
+	_check("someone without delay does not", not await shoot.call(0))
+	g.shown = m.host_sync._tick - g.ack - 500
+	_check("nobody looks back further than the limit", m.host_sync.lag_of(guest) == HostSync.MAX_LAG and m.host_sync.lag_of(target) == 0)
+	guest.view_offset = Vector2(0, -50)  # drawn elsewhere than it is
+	m.show_shot(guest.id, "nailer", guest.muzzle(), PackedFloat32Array([0.0]), 0, false)
+	var shot: Projectile = m._shots.get_child(-1)
+	_check("a shot leaves the gun as it is drawn", shot.position.distance_to(guest.muzzle() + guest.view_offset) < 1.0)
+	await _ticks(8)
+	_check("and joins its true path", is_instance_valid(shot) and absf(shot.position.y - guest.muzzle().y) < 4.0)
+	guest.view_offset = Vector2.ZERO
+
+
+## Zoom levels, and shots from a barrel that is in a wall.
+func _guns(me: Fighter) -> void:
+	_check("each gun has its own strongest zoom", Weapons.DEFS.keys().map(func(id): return Weapons.DEFS[id].zoom) == [4, 2, 7, 2, 3])
+	me.intent.aim = Vector2.RIGHT
+	var seen := []
+	for level in range(1, 8):
+		me.zoom = level
+		await _ticks(60)
+		seen.append((m.get_viewport_rect().size / m._camera.zoom).x)
+		_check("at %dx we stay in view" % level, Rect2(Vector2.ZERO, m.get_viewport_rect().size).has_point(me.get_global_transform_with_canvas().origin))
+	_check("each level shows more of the map %s" % [seen], range(6).all(func(i): return seen[i + 1] > seen[i] * 1.05))
+	var view := m.get_viewport_rect().size / m._camera.zoom
+	_check("7x shows the whole map and nothing outside it", view.x <= CryptMap.SIZE.x + 1.0 and view.y <= CryptMap.SIZE.y + 1.0 and maxf(view.x / CryptMap.SIZE.x, view.y / CryptMap.SIZE.y) > 0.98)
+	me.zoom = 1
+	await _ticks(60)
+	me.slots[0] = me._fresh("nailer")
+	var wall := StaticBody2D.new()
+	var shape := CollisionShape2D.new()
+	shape.shape = RectangleShape2D.new()
+	shape.shape.size = Vector2(60, 200)
+	wall.add_child(shape)
+	wall.position = me.position + Vector2(55, 0)  # its face 25 away, the barrel 40 long
+	m.add_child(wall)
+	await _ticks(2)
+	var from := m._clear(me.position, me.muzzle())
+	_check("a barrel in a wall shoots from the wall, on our side", from.x > me.position.x + 15.0 and from.x < me.position.x + 25.0)
+	wall.free()
+	await _ticks(30)
 
 
 func _crouch(me: Fighter) -> void:
@@ -260,6 +324,23 @@ func _overlap(me: Fighter) -> void:
 	await _ticks(1)
 	var art: FighterArt = other.get_children().filter(func(c): return c is FighterArt)[0]
 	_check("names of fighters side by side stack", art._name_lift() > 0.0)
+	var row := [me.position, me.position + Vector2(60, 0), me.position + Vector2(100, -35), me.position + Vector2(-70, 10)]
+	for i in 2:
+		var more := Fighter.new()  # four in a row
+		more.id = 2 + i
+		more.process_mode = Node.PROCESS_MODE_DISABLED
+		m.add_child(more)
+	var all := get_tree().get_nodes_in_group("fighters")
+	for i in 4:
+		all[i].position = row[i]
+	FighterArt._lifts_at = -1
+	art._name_lift()
+	var ys := range(4).map(func(i): return row[i].y - FighterArt._lifts[all[i]])
+	_check("four names close together never touch", range(4).all(func(i): return range(i).all(func(j): return absf(ys[i] - ys[j]) >= 29.9 or absf(row[i].x - row[j].x) >= 150.0)))
+	for i in 2:
+		all[2 + i].free()
+	me.position = row[0]
+	other.position = me.position + Vector2(3, 0)
 	await _ticks(40)
 	_check("bodies in one spot ease apart (%d px)" % absf(other.position.x - me.position.x), absf(other.position.x - me.position.x) >= Fighter.RADIUS * 2.0 - 1.0)
 	other.position = Vector2(3300, 1500)

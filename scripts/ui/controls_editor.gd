@@ -5,7 +5,7 @@ extends Control
 
 signal closed
 
-const NAMES := {"move": "Move stick", "aim": "Aim and fire stick", "pot": "Firepot", "swap": "Swap weapon", "reload": "Reload", "bash": "Candle snuffer"}
+const NAMES := {"move": "Move stick", "aim": "Aim and fire stick", "pot": "Firepot", "swap": "Swap weapon", "reload": "Reload", "bash": "Candle snuffer", "zoom": "Zoom"}
 const STEP := 0.1
 
 var bar: PanelContainer
@@ -77,6 +77,7 @@ func _resize(step: float) -> void:
 
 func _reset() -> void:
 	Config.controls = Config.CONTROLS.duplicate()
+	Config.unplaced.clear()
 	_show_picked()
 
 

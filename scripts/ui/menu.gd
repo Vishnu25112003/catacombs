@@ -206,7 +206,11 @@ func _settings() -> Control:
 	sounds.add_child(music)
 	for b: Button in [sound, music]:
 		b.custom_minimum_size.x = 270  # the same whether it says on or off
-	col.add_child(_switch("Screen movement", "swords", Config.shake, func(on): Config.shake = on))
+	var feel := HBoxContainer.new()
+	feel.add_theme_constant_override("separation", 12)
+	col.add_child(feel)
+	feel.add_child(_switch("Screen movement", "swords", Config.shake, func(on): Config.shake = on))
+	feel.add_child(_switch("Touch aim help", "swords", Config.aim_help, func(on): Config.aim_help = on))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	for b: Button in [Look.button("Touch controls", _edit_controls, "cog"), Look.button("Keyboard", open.bind("keys"), "cog")]:
@@ -227,7 +231,7 @@ func _settings() -> Control:
 
 const KEY_NAMES := {
 	"left": "Move left", "right": "Move right", "up": "Fly up", "down": "Crouch and dive", "fire": "Fire",
-	"pot": "Throw firepot", "swap": "Swap weapon", "reload": "Reload", "bash": "Candle snuffer",
+	"pot": "Throw firepot", "swap": "Swap weapon", "reload": "Reload", "bash": "Candle snuffer", "zoom": "Zoom",
 }
 const MOUSE_NAMES := {"fire": "Left mouse", "pot": "Right mouse"}
 

@@ -20,6 +20,7 @@ and fonts are listed with their licences in `CREDITS.md`.
 | Firepot | G or right button | Pot button |
 | Swing the candle snuffer: kills when touching, weaker with distance, a short dash on the move | F | Bell button |
 | Swap, reload | Q, R | Arrow buttons |
+| Zoom out to see more of the map: again for the next level, then back; each gun has its own limit | Z | Magnifier button |
 | Pause | Esc | Top-right button |
 
 Settings, and the pause menu during a match, have Touch controls: drag any stick or button to move it,
@@ -31,7 +32,7 @@ Settings also has Keyboard, to pick a new key for each action. The mouse buttons
     tests/run.sh /tmp/catacombs-shots
 
 Runs three full bot matches (normal, weightless and heavy), a check of every match rule, a touch-control test, a Wi-Fi match and an online match between
-several processes, and a screenshot pass together. `tests/net.sh <dir>` runs only the Wi-Fi
+several processes, a guest whose game stops and rejoins (`tests/back.sh <dir>`), and a screenshot pass together. `tests/net.sh <dir>` runs only the Wi-Fi
 match and `tests/online.sh <dir>` only the online one; `tests/crowd.sh <dir> lan` or `online` fills a room with 64 players (the online ones need Node, and fetch Wrangler).
 
 ## Android build

@@ -23,8 +23,10 @@ const STRIDE := 0.05  # radians of the walk cycle for each pixel covered
 
 var f: Fighter
 var show_name := true
-## How close another fighter must be, across and up, before the names stack.
-const NAME_GAP := Vector2(150, 50)
+## How close another name may come, across and up, before the higher one makes room.
+const NAME_GAP := Vector2(150, 30)
+static var _lifts := {}  # fighter -> how far its name is raised, worked out once a frame for everyone
+static var _lifts_at := -1
 var _t := 0.0
 var _walk := 0.0
 var _glow: Sprite2D
@@ -144,24 +146,42 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if f.shield > 0.0:
 		draw_arc(Vector2(0, -8), 48.0, 0, TAU, 40, Color(f.tint, 0.35 + 0.3 * sin(_t * 12.0)), 3.0)
+	draw_set_transform(Vector2(0, _y(-84.0)), 0.0, Vector2.ONE * label_scale(self))  # labels keep their size when zoomed
 	var lift := _name_lift()
 	if f.health < Fighter.MAX_HEALTH or f.trail > f.health:
-		Look.health(self, Rect2(-30, _y(-92.0) - lift, 60, 7), f.health / Fighter.MAX_HEALTH, f.trail / Fighter.MAX_HEALTH)
+		Look.health(self, Rect2(-30, -8.0 - lift, 60, 7), f.health / Fighter.MAX_HEALTH, f.trail / Fighter.MAX_HEALTH)
 	if show_name:
-		Look.text(self, Vector2(0, _y(-98.0) - lift), f.display_name, 19, f.tint, 0.5)
+		Look.text(self, Vector2(0, -14.0 - lift), f.display_name, 19, f.tint, 0.5)
 	if f.lost_age < 0.9 and f.lost >= 0.5:
 		var t := f.lost_age / 0.9
-		Look.text(self, Vector2(38, _y(-84.0) - 26.0 * ease(t, 0.4)), "-%d" % ceili(f.lost), 27, Color(Look.HURT, minf(1.0, (1.0 - t) * 3.0)))
+		Look.text(self, Vector2(38, -26.0 * ease(t, 0.4)), "-%d" % ceili(f.lost), 27, Color(Look.HURT, minf(1.0, (1.0 - t) * 3.0)))
+
+
+## What to draw labels at, so that they stay readable when the view shows more of the map.
+static func label_scale(on: CanvasItem) -> float:
+	return Match.ZOOM / on.get_viewport().get_canvas_transform().get_scale().x
 
 
 ## Fighters standing close stack their names, lowest place first, so none is written over another.
-## shortcut: counts close neighbours only, so in a long row the 2nd and 3rd can share a height; chain the lifts if that shows up.
 func _name_lift() -> float:
-	var below := 0
-	for o: Fighter in get_tree().get_nodes_in_group("fighters"):
-		if o.id < f.id and o.visible and absf(o.position.x - f.position.x) < NAME_GAP.x and absf(o.position.y - f.position.y) < NAME_GAP.y:
-			below += 1
-	return below * 30.0
+	if _lifts_at != Engine.get_process_frames():
+		_lifts_at = Engine.get_process_frames()
+		_lifts = {}
+		var gap := NAME_GAP * label_scale(self)
+		var set_down: Array[Vector2] = []
+		for o: Fighter in get_tree().get_nodes_in_group("fighters"):
+			if not o.visible:
+				continue
+			var from := o.position + o.view_offset
+			var at := from
+			var near := set_down.filter(func(p): return absf(p.x - from.x) < gap.x)
+			near.sort_custom(func(p, q): return p.y > q.y)
+			for p in near:  # from the lowest up, so one pass is enough
+				if absf(p.y - at.y) < gap.y:
+					at.y = p.y - gap.y
+			set_down.append(at)
+			_lifts[o] = (from.y - at.y) / label_scale(self)
+	return _lifts.get(f, 0.0)
 
 
 ## The figure without its flame, gun and boots.

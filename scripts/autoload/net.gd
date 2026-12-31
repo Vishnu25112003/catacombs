@@ -12,7 +12,7 @@ enum Mode { OFF, HOST, GUEST }
 
 const PORT := 27431
 const FIND_PORT := 27432
-const VERSION := 12
+const VERSION := 13
 const MAX_PLAYERS := 64  # what "unlimited" means in practice; relay/worker.js allows one less, the guests
 const CROWD := 16        # above this, updates are sent less often
 ## Mobile data, VPN and virtual links: never search these for games.
@@ -27,6 +27,9 @@ const TRIES := 4
 const ALIASES := ["Tallow", "Sconce", "Wickett", "Vesper", "Ember", "Taper", "Cinder", "Moth", "Beacon", "Lantern", "Beeswax", "Flicker"]
 const OLD_VERSION := "Your versions of Catacombs don't match. Install the same one on both phones."
 const FULL := "That game is full."
+const ENDED := "The host ended the game."  # as RelayPeer.REASONS says it
+const LOST := "Connection lost. Check your Wi-Fi."
+const PATIENCE_MS := 20000  # a phone call stops a game for this long before its place is given up
 const ASK := "CATACOMBS?"
 const ANSWER := "CATACOMBS!"
 
@@ -57,6 +60,10 @@ var _list_wait := 0.0
 var _http: HTTPRequest  # only while the list is on screen
 var _tries := 0
 var _again := 0          # changes whenever a pending move to another playground is called off
+var back := Callable()   # joins the room we just lost touch with
+var _way_in := Callable()   # joins the room we are in
+var _returning := false
+var _closing: ENetMultiplayerPeer  # the room we just ended
 var _strangers := {}     # connected peers that have not said hello yet
 
 
@@ -66,7 +73,7 @@ func _ready() -> void:
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(func(): _drop(message if message != "" else "Couldn't reach that game. Check you're both on the same Wi-Fi."))
-	multiplayer.server_disconnected.connect(func(): _drop(message if message != "" else "The host ended the game."))
+	multiplayer.server_disconnected.connect(func(): _drop(message if message != "" else LOST))
 
 
 func online() -> bool:
@@ -99,6 +106,8 @@ func my_id() -> int:
 
 func host() -> bool:
 	leave()
+	if _closing:
+		_closing.close()
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(PORT, MAX_PLAYERS - 1) != OK:
 		message = "Couldn't open a room. Another copy may already be hosting on this device."
@@ -157,6 +166,7 @@ func join_online(raw: String, listed := false) -> bool:
 	code = typed
 	strangers = listed
 	mode = Mode.GUEST
+	_way_in = join_online.bind(typed, listed)
 	return true
 
 
@@ -198,6 +208,17 @@ func join(address: String, port := PORT) -> bool:
 	mode = Mode.GUEST
 	message = ""
 	_joining = 7.0
+	_way_in = join.bind(address, port)
+	return true
+
+
+## Back into the room we lost. Our place and score are still there.
+func rejoin() -> bool:
+	var way := back
+	if not way.call():
+		back = way
+		return false
+	_returning = true
 	return true
 
 
@@ -211,9 +232,19 @@ func leave() -> void:
 	if _responder:
 		_responder.close()
 		_responder = null
+	back = Callable()
+	_way_in = Callable()
+	_returning = false
 	if mode != Mode.OFF:
+		var wifi := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+		if hosting() and wifi and wifi.host:  # the relay says this for us online
+			_refused.rpc(ENDED)
+			wifi.host.flush()
+			_closing = wifi  # a moment later, or guests drop the message along with the connection
+			get_tree().create_timer(0.3).timeout.connect(wifi.close)
+		else:
+			multiplayer.multiplayer_peer.close()
 		mode = Mode.OFF
-		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	playing = false
 	arena = null
@@ -234,10 +265,12 @@ func _drop(reason: String) -> void:
 		return
 	var played := not roster.is_empty()
 	var lost := code
+	var way := _way_in if (played or _returning) and reason != ENDED else Callable()
 	_tries = 0 if played else _tries + 1
 	var move_on: bool = playground and not hosting() and _tries < TRIES \
 		and (played or reason in RelayPeer.REASONS.values() or reason == RelayPeer.SILENT)
 	leave()
+	back = way if not move_on else Callable()
 	message = "The host left. Finding another playground..." if move_on else reason
 	closed.emit(message)
 	if move_on:
@@ -246,6 +279,16 @@ func _drop(reason: String) -> void:
 		await get_tree().create_timer(randf_range(0.2, 2.5)).timeout
 		if turn == _again and mode == Mode.OFF:
 			play_now(lost)
+
+
+## Without waiting for the connection to notice: after one long pause it can take minutes over the next.
+func give_up(peer: int) -> void:
+	_on_peer_disconnected(peer)
+	multiplayer.multiplayer_peer.disconnect_peer(peer)
+
+
+func lost() -> void:
+	_drop.call_deferred(LOST)
 
 
 static func clean_name(raw: String) -> String:
@@ -273,12 +316,20 @@ func _free_alias(wanted: String) -> String:
 	return wanted
 
 
+func _wait_longer(peer: int) -> void:
+	var wifi := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if wifi:
+		wifi.get_peer(peer).set_timeout(32, PATIENCE_MS, PATIENCE_MS * 2)
+
+
 func _on_peer_connected(peer: int) -> void:
 	if hosting():
+		_wait_longer(peer)
 		_strangers[peer] = 5.0
 
 
 func _on_connected() -> void:
+	_wait_longer(1)
 	_hello.rpc_id(1, VERSION, alias if strangers else clean_name(Config.player_name))
 
 
@@ -297,6 +348,10 @@ func _hello(version: int, player_name: String) -> void:
 	var peer := multiplayer.get_remote_sender_id()
 	if not hosting() or not _strangers.has(peer):
 		return
+	for p in roster:
+		if p.name == (player_name if public else clean_name(player_name)) and arena and arena.host_sync and arena.host_sync.silent(p.peer):
+			give_up(p.peer)  # their old, dead connection
+			break
 	var refusal := ""
 	if version != VERSION:
 		refusal = OLD_VERSION
@@ -355,7 +410,8 @@ func _joined(slot: int, title: String, peer: int) -> void:
 
 @rpc("authority", "reliable")
 func _refused(reason: String) -> void:
-	_drop.call_deferred(reason if reason in [OLD_VERSION, FULL] else "The host turned you away.")
+	message = reason if reason in [OLD_VERSION, FULL, ENDED] else "The host turned you away."
+	_drop.call_deferred(message)
 
 
 func _share_roster() -> void:
@@ -446,7 +502,8 @@ func snapshot(b: PackedByteArray) -> void:
 		arena.replica.receive(b)
 
 
-@rpc("authority", "unreliable", "call_remote", 1)
+## Reliable: on weak Wi-Fi a lost shot would hurt people without ever being seen.
+@rpc("authority", "reliable", "call_remote", 1)
 func shot(slot: int, weapon: String, origin: Vector2, angles: PackedFloat32Array) -> void:
 	if _knows(slot, weapon, angles.size()) and Weapons.DEFS.has(weapon):
 		arena.show_shot(slot, weapon, origin, angles, 0, false)

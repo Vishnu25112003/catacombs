@@ -81,6 +81,11 @@ func _ready() -> void:
 		if f.id < 4:
 			f.take_damage(36.0, null, "nailer")
 	await _snap(out + "/health.png", 0.2)
+	for level in [2, 4, 7]:
+		m.me.zoom = level
+		await _snap(out + "/zoom%d.png" % level, 1.0)
+	m.me.zoom = 1
+	await get_tree().create_timer(1.0).timeout
 	await _film(m, out + "/motion.png")
 	await _swing(m, out + "/swing.png")
 	for by in [1, 0]:  # killed by someone, then by our own firepot

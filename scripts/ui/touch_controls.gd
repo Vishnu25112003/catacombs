@@ -1,14 +1,16 @@
 class_name TouchControls
 extends Control
-## Twin sticks and four buttons, placed by Config.controls. They never move during play: a
+## Twin sticks and five buttons, placed by Config.controls. They never move during play: a
 ## touch on or just around a stick counts from the stick's centre, and one elsewhere does nothing
 ## until it slides onto a stick. Pushing the aim stick past its inner ring fires, and so does a tap.
 
 const REACH := 78.0
 const GRAB := 1.6  # how far out a stick can be caught, in its own radii
 const STICKS := ["move", "aim"]
-const BUTTONS := ["pot", "swap", "reload", "bash"]
+const BUTTONS := ["pot", "swap", "reload", "bash", "zoom"]
 const PAUSE_CORNER := Vector2(110, 100)
+const FIRE_AT := 0.7  # how far the aim stick goes before the gun fires
+const BEHIND := 0.35  # how solid a control is with a fighter behind it
 const TAP_MS := 250
 const TAP_SLIP := 18.0
 const DISC := preload("res://assets/art/disc.png")
@@ -25,6 +27,8 @@ var picked := "aim"
 var _fingers := {}  # touch index -> role, at, start, since; the newest finger on a role wins
 var _insets := Vector2.ZERO
 var _tap_until := 0
+var _drawn := {}  # control -> what it showed when last drawn; drawing costs weak phones more than checking
+var _faces := {}  # control -> the node it is drawn on, so each can fade alone
 
 
 func _ready() -> void:
@@ -32,6 +36,28 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	in_use = OS.has_feature("mobile")
 	_insets = Config.side_insets(size)
+	for id: String in STICKS + BUTTONS:
+		var face := Node2D.new()
+		face.draw.connect(_paint.bind(face, id))
+		add_child(face)
+		_faces[id] = face
+	for id in Config.unplaced:
+		_find_room(id)
+	Config.unplaced.clear()
+
+
+## Puts a control the saved layout does not know in the free place nearest to its usual one.
+func _find_room(id: String) -> void:
+	var usual := place(id)
+	var spots: Array[Vector2] = [usual]
+	for x in range(50, int(size.x), 20):
+		for y in range(320, int(size.y), 20):  # below the top board and the list of kills
+			spots.append(_fit(id, Vector2(x, y)))
+	spots.sort_custom(func(a, b): return a.distance_squared_to(usual) < b.distance_squared_to(usual))
+	for at in spots:
+		if (STICKS + BUTTONS).all(func(o): return o == id or at.distance_to(place(o)) >= radius(o) + radius(id) + 4.0):
+			put(id, at)
+			return
 
 
 func _notification(what: int) -> void:
@@ -45,7 +71,7 @@ func held(button: String) -> bool:
 
 
 func firing() -> bool:
-	return aim.length() > 0.6 or Time.get_ticks_msec() < _tap_until
+	return aim.length() > FIRE_AT or Time.get_ticks_msec() < _tap_until
 
 
 func clear() -> void:
@@ -142,75 +168,111 @@ func _update() -> void:
 				aim = v
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_insets = Config.side_insets(size)
-	queue_redraw()
+	var people := Fighter.on_screen(get_tree())
+	for id: String in _faces:
+		var face: Node2D = _faces[id]
+		face.visible = in_use or editing
+		var box := Rect2(place(id), Vector2.ZERO).grow(radius(id))
+		var solid := 0.8 if _fingers.is_empty() or not held(id) else 1.0
+		if editing:
+			solid = 1.0
+		elif people.any(func(r): return r.intersects(box)):
+			solid = BEHIND
+		face.modulate.a = move_toward(face.modulate.a, solid, delta * 5.0)
+		var looks := _looks(id)
+		if looks != _drawn.get(id):
+			_drawn[id] = looks
+			face.queue_redraw()
+	if editing:
+		queue_redraw()
+
+
+## Everything that changes how a control is drawn.
+func _looks(id: String) -> Array:
+	var out := [place(id), Config.controls[id].z, held(id), editing]
+	match id:
+		"move": out.append(move)
+		"aim": out.append(aim)
+	if player and id in BUTTONS:
+		out.append_array([player.pots, player.slots.size(), player.active, player.zoom, player.reload_left if id == "reload" else 0.0])
+		if player.slots.size() > 1:
+			out.append(player.slots[1 - player.active].id)
+	return out
+
+
+func _paint(on: Node2D, id: String) -> void:
+	if id in STICKS:
+		_stick(on, id, move if id == "move" else aim, Look.LIME if id == "move" else Look.FLAME)
+		return
+	var usable := editing
+	if player:
+		usable = player.pots > 0 if id == "pot" else (player.slots.size() > 1 if id == "swap" else true)
+	on.draw_set_transform(place(id) + Vector2(0, 2 if held(id) else 0), 0.0, Vector2.ONE * Config.controls[id].z)
+	_button(on, id, usable)
 
 
 func _draw() -> void:
-	if not in_use and not editing:
-		return
-	_stick("move", move, Look.LIME)
-	_stick("aim", aim, Look.FLAME)
-	for b: String in BUTTONS:
-		var usable := editing
-		if player:
-			usable = player.pots > 0 if b == "pot" else (player.slots.size() > 1 if b == "swap" else true)
-		draw_set_transform(place(b) + Vector2(0, 2 if held(b) else 0), 0.0, Vector2.ONE * Config.controls[b].z)
-		_button(b, usable)
-	draw_set_transform(Vector2.ZERO)
 	if editing:
 		draw_arc(place(picked), radius(picked) + 7.0, 0, TAU, 64, Look.WAX, 4.0, true)
 
 
-func _button(b: String, usable: bool) -> void:
+func _button(on: CanvasItem, b: String, usable: bool) -> void:
 	var c := Color(Look.WAX, 1.0 if usable else 0.35)
-	_disc(Vector2.ZERO, 42.0, Look.FLAME if held(b) else Look.STONE.lightened(0.1))
+	_disc(on, Vector2.ZERO, 42.0, Look.FLAME if held(b) else Look.STONE.lightened(0.1))
 	match b:
 		"pot":
 			var left := str(player.pots if player else Fighter.MAX_POTS)
-			Look.firepot(self, Vector2.ZERO, 50.0, usable)
-			draw_circle(Vector2(32, 28), 15.0, Look.INK)
-			draw_circle(Vector2(32, 28), 13.0, Look.FLAME if usable else Look.LIME)
+			Look.firepot(on, Vector2.ZERO, 50.0, usable)
+			on.draw_circle(Vector2(32, 28), 15.0, Look.INK)
+			on.draw_circle(Vector2(32, 28), 13.0, Look.FLAME if usable else Look.LIME)
 			var w := Look.TEXT.get_string_size(left, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-			draw_string(Look.TEXT, Vector2(32 - w * 0.5, 35), left, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.INK)
+			on.draw_string(Look.TEXT, Vector2(32 - w * 0.5, 35), left, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Look.INK)
 		"swap":
 			if usable and player:
 				var k: float = Config.controls[b].z
-				draw_set_transform(place(b) + Vector2(-18, 0) * k, -0.3, Vector2(1.05, 1.05) * k)
-				FighterArt.draw_gun(self, player.slots[1 - player.active].id)
+				on.draw_set_transform(place(b) + Vector2(-18, 0) * k, -0.3, Vector2(1.05, 1.05) * k)
+				FighterArt.draw_gun(on, player.slots[1 - player.active].id)
 			else:
-				Look.icon(self, "swords", Vector2.ZERO, 46.0, c)
+				Look.icon(on, "swords", Vector2.ZERO, 46.0, c)
 		"bash":
 			var k: float = Config.controls[b].z
-			draw_set_transform(place(b) + Vector2(-16, 13) * k, -0.75, Vector2(0.95, 0.95) * k)
-			FighterArt.draw_gun(self, "snuffer")
+			on.draw_set_transform(place(b) + Vector2(-16, 13) * k, -0.75, Vector2(0.95, 0.95) * k)
+			FighterArt.draw_gun(on, "snuffer")
+		"zoom":
+			var near := player.zoom if player else 1
+			if near > 1:
+				Look.text(on, Vector2(0, 13), "%dx" % near, 38, Look.FLAME, 0.5)
+			else:
+				on.draw_arc(Vector2(-5, -5), 15.0, 0, TAU, 32, c, 5.0, true)
+				on.draw_line(Vector2(6, 6), Vector2(19, 19), c, 7.0, true)
 		"reload":
-			Look.icon(self, "reload", Vector2.ZERO, 46.0, c)
+			Look.icon(on, "reload", Vector2.ZERO, 46.0, c)
 			if player and player.reload_left > 0.0:
 				var whole: float = Weapons.DEFS[player.weapon_id()].reload
-				draw_arc(Vector2.ZERO, 45.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - player.reload_left / whole), 40, Look.FLAME, 6.0)
+				on.draw_arc(Vector2.ZERO, 45.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - player.reload_left / whole), 40, Look.FLAME, 6.0)
 
 
-func _disc(at: Vector2, r: float, tone: Color, a := 1.0) -> void:
+func _disc(on: CanvasItem, at: Vector2, r: float, tone: Color, a := 1.0) -> void:
 	var half := Vector2(r, r) * 1.06
-	draw_texture_rect(DISC, Rect2(at - half, half * 2.0), false, Color(Color.WHITE.lerp(tone, 0.45), a))
+	on.draw_texture_rect(DISC, Rect2(at - half, half * 2.0), false, Color(Color.WHITE.lerp(tone, 0.45), a))
 
 
-func _stick(role: String, v: Vector2, tint: Color) -> void:
-	draw_set_transform(place(role), 0.0, Vector2.ONE * Config.controls[role].z)
-	_disc(Vector2.ZERO, REACH + 8.0, tint, 0.62)
+func _stick(on: CanvasItem, role: String, v: Vector2, tint: Color) -> void:
+	on.draw_set_transform(place(role), 0.0, Vector2.ONE * Config.controls[role].z)
+	_disc(on, Vector2.ZERO, REACH + 8.0, tint, 0.62)
 	for i in 4:
 		var way := Vector2.from_angle(PI * 0.5 * i)
 		var side := way.orthogonal() * 7.0
-		draw_colored_polygon(PackedVector2Array([way * (REACH - 9), way * (REACH - 20) + side, way * (REACH - 20) - side]), Color(tint, 0.7))
+		on.draw_colored_polygon(PackedVector2Array([way * (REACH - 9), way * (REACH - 20) + side, way * (REACH - 20) - side]), Color(tint, 0.7))
 	if role == "aim":
-		draw_arc(Vector2.ZERO, REACH * 0.6, 0, TAU, 40, Color(tint, 0.45), 2.0)
+		on.draw_arc(Vector2.ZERO, REACH * FIRE_AT, 0, TAU, 40, Color(tint, 0.45), 2.0)
 	var knob := v * REACH
-	draw_texture_rect(KNOB, Rect2(knob - Vector2(38, 38), Vector2(76, 76)), false, tint.lightened(0.15))
+	on.draw_texture_rect(KNOB, Rect2(knob - Vector2(38, 38), Vector2(76, 76)), false, tint.lightened(0.15))
 	if role == "aim":
 		for i in 4:
 			var way := Vector2.from_angle(PI * 0.5 * i)
-			draw_line(knob + way * 7.0, knob + way * 17.0, Look.INK, 3.0)
+			on.draw_line(knob + way * 7.0, knob + way * 17.0, Look.INK, 3.0)
 	else:
-		draw_circle(knob, 7.0, Look.INK)
+		on.draw_circle(knob, 7.0, Look.INK)

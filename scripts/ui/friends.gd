@@ -111,6 +111,10 @@ func _show_choose() -> void:
 	top.add_child(_note)
 	if Net.message != "":
 		_say(Net.message)
+	if Net.back.is_valid():
+		var again := Look.button("Rejoin", func(): _enter(Net.rejoin()), "", true)
+		top.add_child(again)
+		again.grab_focus.call_deferred()
 	if world:
 		_show_world(col)
 		return
@@ -217,7 +221,8 @@ func _half(into: Control, title: String, create: Button) -> VBoxContainer:
 	head.add_child(name_label)
 	head.add_child(create)
 	if into.get_child_count() == 1:
-		create.grab_focus.call_deferred()
+		if not Net.back.is_valid():
+			create.grab_focus.call_deferred()
 	return box
 
 
@@ -276,7 +281,7 @@ func _say(text: String) -> void:
 
 
 func _on_roster() -> void:
-	if Net.playground:
+	if Net.playground or not is_inside_tree():
 		return  # there is no lobby: the match opens by itself
 	if not _in_lobby:
 		_show_lobby()

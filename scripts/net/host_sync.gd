@@ -8,35 +8,40 @@ extends Node
 const QUEUE_LIMIT := 12
 const CUSHION := 4  # inputs kept waiting, so that small delays go unnoticed
 const PATIENCE := 30  # ticks without a word before a fighter stops
+const MAX_LAG := 15   # ticks a guest's shot may look back; more would hit people well behind cover
 const GIVE_UP := 60   # and before what it was meant to do no longer matters
 
 var arena: Match
 var guests := {}  # peer id -> see add_guest
 var _tick := 0
+var _trail: Array[PackedVector2Array] = []  # where everyone was, newest last
 
 
 func _ready() -> void:
 	process_physics_priority = -10  # before any fighter moves
 
 
-## owed: ticks played on a guess since the state in "sure". least: the fewest owed lately.
+## quiet: ticks since the last message, or -1 before the first. owed: ticks played on a guess since the state in "sure". least: the fewest owed lately.
 func add_guest(peer: int, f: Fighter) -> void:
 	var still := PackedByteArray()
 	still.resize(Wire.INTENT_BYTES)
 	guests[peer] = {"fighter": f, "queue": [], "newest": 0, "ack": 0, "idle": 0, "ready": false,
-		"last": still, "owed": 0, "least": 0, "sure": []}
+		"last": still, "owed": 0, "least": 0, "sure": [], "quiet": -1}
 
 
 func receive(peer: int, b: PackedByteArray) -> void:
-	if not guests.has(peer) or b.size() < 5 or b[4] > 4 or b.size() != 5 + b[4] * Wire.INTENT_BYTES:
+	if not guests.has(peer) or b.size() < 9 or b[4] > 4 or b.size() != 9 + b[4] * Wire.INTENT_BYTES:
 		return
 	var g: Dictionary = guests[peer]
+	g.quiet = 0
 	var newest := b.decode_u32(0)
+	if newest > g.newest and b.decode_u32(5) > 0:
+		g.shown = b.decode_u32(5) - newest
 	for i in b[4]:
 		var seq: int = newest - b[4] + 1 + i
 		if seq > g.newest:
 			g.newest = seq
-			g.queue.append([seq, b.slice(5 + i * Wire.INTENT_BYTES, 5 + (i + 1) * Wire.INTENT_BYTES)])
+			g.queue.append([seq, b.slice(9 + i * Wire.INTENT_BYTES, 9 + (i + 1) * Wire.INTENT_BYTES)])
 	if g.queue.size() > 120:  # more than any honest delay
 		g.queue = g.queue.slice(-QUEUE_LIMIT)
 
@@ -45,6 +50,9 @@ func _physics_process(delta: float) -> void:
 	if arena.over:
 		return
 	_tick += 1
+	_trail.append(PackedVector2Array(arena.fighters.map(func(f): return f.position)))
+	if _trail.size() > MAX_LAG + 1:
+		_trail.pop_front()
 	if _tick % (4 if Net.crowded() else 2) == 0 and not guests.is_empty():
 		var acks := {}
 		var guessed := {}
@@ -52,8 +60,30 @@ func _physics_process(delta: float) -> void:
 			acks[g.fighter.id] = g.ack
 			guessed[g.fighter.id] = g.owed > 0
 		Net.snapshot.rpc(Wire.pack_snapshot(_tick, arena.time_left, arena.fighters, arena.pickups, acks, guessed))
-	for g in guests.values():
+	for peer in guests.keys():
+		var g: Dictionary = guests[peer]
 		_feed(g, delta)
+		g.quiet += int(g.quiet >= 0)
+		if g.quiet * delta * 1000.0 > Net.PATIENCE_MS:
+			Net.give_up(peer)
+
+
+## How far back a guest saw the others when it did what it is doing now. 0 for anyone playing here.
+func lag_of(f: Fighter) -> int:
+	for g in guests.values():
+		if g.fighter == f and g.has("shown"):
+			return clampi(_tick - g.ack - g.shown, 0, MAX_LAG)
+	return 0
+
+
+func was(f: Fighter, lag: int) -> Vector2:
+	var row := _trail[maxi(0, _trail.size() - 1 - lag)]
+	return row[f.id] if f.id < row.size() else f.position
+
+
+## Nothing heard for a while: they may be back already, on a new connection.
+func silent(peer: int) -> bool:
+	return guests.has(peer) and guests[peer].idle >= GIVE_UP
 
 
 func _feed(g: Dictionary, delta: float) -> void:

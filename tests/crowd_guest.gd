@@ -20,7 +20,7 @@ func _physics_process(_delta: float) -> void:
 		i.fire = _seq % 240 < 30
 		var n := mini(4, input_gap() + 2)
 		var b := PackedByteArray()
-		b.resize(5)
+		b.resize(9)  # no moment to judge shots by
 		b.encode_u32(0, _seq)
 		b[4] = n
 		for k in n:
